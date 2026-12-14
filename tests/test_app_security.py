@@ -528,9 +528,12 @@ class ApplicationSecurityTests(unittest.TestCase):
                 ).count(),
                 0
             )
+        fecha_inicio = (date.today() - timedelta(days=10)).isoformat()
         self.assertEqual(self.client.post("/obra/nueva", data={
             "nombre": "Obra válida",
-            "presupuesto": "125.50"
+            "descripcion": "Zona norte",
+            "presupuesto": "125.50",
+            "fecha_inicio": fecha_inicio
         }).status_code, 302)
         with self.app.app_context():
             obra = application.Obra.query.filter_by(
@@ -539,6 +542,42 @@ class ApplicationSecurityTests(unittest.TestCase):
             self.assertEqual(
                 obra.presupuesto_total,
                 application.Decimal("125.50")
+            )
+            self.assertEqual(obra.descripcion, "Zona norte")
+            self.assertEqual(obra.fecha_inicio.isoformat(), fecha_inicio)
+
+    def test_project_form_disables_name_autofill_and_shows_date(self):
+        self.login_as_contractor(self.owner_id)
+
+        response = self.client.get("/obra/nueva")
+        html = response.get_data(as_text=True)
+
+        self.assertIn('name="nombre"', html)
+        self.assertIn('autocomplete="off"', html)
+        self.assertIn('name="fecha_inicio"', html)
+        self.assertIn(
+            f'value="{date.today().isoformat()}"',
+            html
+        )
+
+    def test_project_start_date_rejects_invalid_and_future_dates(self):
+        self.login_as_contractor(self.owner_id)
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+
+        for fecha_inicio in ("fecha-invalida", tomorrow):
+            with self.subTest(fecha_inicio=fecha_inicio):
+                response = self.client.post("/obra/nueva", data={
+                    "nombre": "Obra con fecha inválida",
+                    "fecha_inicio": fecha_inicio
+                })
+                self.assertEqual(response.status_code, 400)
+
+        with self.app.app_context():
+            self.assertEqual(
+                application.Obra.query.filter_by(
+                    nombre="Obra con fecha inválida"
+                ).count(),
+                0
             )
 
     def test_money_columns_use_fixed_decimal_storage(self):

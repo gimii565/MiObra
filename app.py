@@ -1262,23 +1262,38 @@ def nueva_obra():
     if request.method == 'POST':
         usuario = get_usuario_actual()
         nombre = request.form.get('nombre', '').strip()
+        descripcion = request.form.get('descripcion', '').strip()
+        fecha_inicio_texto = request.form.get(
+            'fecha_inicio',
+            date.today().isoformat()
+        ).strip()
         try:
             presupuesto = decimal_monto(request.form.get('presupuesto') or 0)
+            fecha_inicio = date.fromisoformat(fecha_inicio_texto)
         except (InvalidOperation, TypeError, ValueError):
             abort(400)
-        if not nombre or presupuesto < CERO_MONETARIO:
+        if (
+            not nombre
+            or len(nombre) > 100
+            or len(descripcion) > 200
+            or presupuesto < CERO_MONETARIO
+            or fecha_inicio > date.today()
+        ):
             abort(400)
         obra = Obra(
             nombre=nombre,
-            descripcion=request.form.get('descripcion', ''),
+            descripcion=descripcion,
             presupuesto_total=presupuesto,
-            fecha_inicio=date.today(),
+            fecha_inicio=fecha_inicio,
             usuario_id=usuario.id
         )
         db.session.add(obra)
         db.session.commit()
         return redirect(url_for('contratista'))
-    return render_template('nueva_obra.html')
+    return render_template(
+        'nueva_obra.html',
+        fecha_hoy=date.today().isoformat()
+    )
 
 @app.route('/obra/<int:obra_id>')
 def ver_obra(obra_id):

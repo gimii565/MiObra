@@ -186,7 +186,8 @@ nav a {
 }
 
 .campo input:focus,
-.campo select:focus {
+.campo select:focus,
+.campo textarea:focus {
     outline: none;
     border-color: var(--primary);
     background: var(--surface);
@@ -304,7 +305,7 @@ nav a {
     table { font-size: 12px; }
     td, th { padding: 6px 4px !important; }
     .btn-primary, .btn-secondary { padding: 11px 16px; font-size: 14px; }
-    .campo input, .campo select { font-size: 16px; }
+    .campo input, .campo select, .campo textarea { font-size: 16px; }
     .rol-card { width: 140px; padding: 20px 12px; }
     #chat-box { height: 55vh !important; }
     .btn-asist { padding: 6px 4px; font-size: 11px; }

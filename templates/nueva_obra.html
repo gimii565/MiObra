@@ -8,19 +8,28 @@
 </div>
 
 <div class="formulario">
-    <form method="POST">
+    <form method="POST" autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="campo">
             <label>Nombre de la obra</label>
-            <input type="text" name="nombre" placeholder="Ej: Casa Mamani" required>
+            <input type="text" name="nombre" placeholder="Ej: Casa familiar"
+                   maxlength="100" required autocomplete="off"
+                   autocapitalize="words" autocorrect="off" spellcheck="false">
         </div>
         <div class="campo">
-            <label>Descripción</label>
-            <input type="text" name="descripcion" placeholder="Ej: Construcción en zona norte">
+            <label>Ubicación o detalles (opcional)</label>
+            <textarea name="descripcion" maxlength="200" rows="3"
+                      placeholder="Ej: Zona norte, calle o referencia"></textarea>
         </div>
         <div class="campo">
-            <label>Presupuesto total (Bs.)</label>
-            <input type="number" name="presupuesto" placeholder="Ej: 50000" step="0.01">
+            <label>Presupuesto estimado (Bs., opcional)</label>
+            <input type="number" name="presupuesto" placeholder="Ej: 50000"
+                   min="0" step="0.01" inputmode="decimal">
+        </div>
+        <div class="campo">
+            <label>Fecha de inicio</label>
+            <input type="date" name="fecha_inicio" value="{{ fecha_hoy }}"
+                   max="{{ fecha_hoy }}" required>
         </div>
         <button type="submit" class="btn-primary">Guardar Obra</button>
     </form>
