@@ -580,6 +580,20 @@ class ApplicationSecurityTests(unittest.TestCase):
                 0
             )
 
+    def test_project_photos_offer_camera_and_gallery_choices(self):
+        self.login_as_contractor(self.owner_id)
+
+        response = self.client.get(
+            f"/obra/{self.obra_id}/fotos"
+        )
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Tomar foto", html)
+        self.assertIn("Elegir de galería", html)
+        self.assertIn("setAttribute('capture', 'environment')", html)
+        self.assertIn('accept="image/*"', html)
+
     def test_money_columns_use_fixed_decimal_storage(self):
         monetary_columns = {
             "obras": ("presupuesto_total",),
