@@ -27,6 +27,9 @@ class Config:
     ENABLE_CONTRACTOR_REGISTRATION = os.getenv(
         "ENABLE_CONTRACTOR_REGISTRATION", "true"
     ).lower() == "true"
+    BREVO_API_KEY = os.getenv("BREVO_API_KEY")
+    MAIL_FROM_EMAIL = os.getenv("MAIL_FROM_EMAIL")
+    MAIL_FROM_NAME = os.getenv("MAIL_FROM_NAME", "MiObra")
     MAIL_USERNAME = os.getenv("MAIL_USERNAME")
     MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
     TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY")

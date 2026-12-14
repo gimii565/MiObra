@@ -28,20 +28,46 @@ from email.mime.text import MIMEText
 from xml.sax.saxutils import escape as escape_xml
 
 def enviar_correo(destinatario, asunto, contenido):
-    remitente = current_app.config.get('MAIL_USERNAME')
+    api_key = current_app.config.get('BREVO_API_KEY')
+    remitente = current_app.config.get('MAIL_FROM_EMAIL')
+    if api_key and remitente:
+        mensaje = json.dumps({
+            'sender': {
+                'name': current_app.config.get('MAIL_FROM_NAME', 'MiObra'),
+                'email': remitente
+            },
+            'to': [{'email': destinatario}],
+            'subject': asunto,
+            'textContent': contenido
+        }).encode('utf-8')
+        solicitud = urllib.request.Request(
+            'https://api.brevo.com/v3/smtp/email',
+            data=mensaje,
+            headers={
+                'api-key': api_key,
+                'Content-Type': 'application/json'
+            },
+            method='POST'
+        )
+        with urllib.request.urlopen(solicitud, timeout=10):
+            pass
+        return
+
+    remitente_smtp = current_app.config.get('MAIL_USERNAME')
     clave_app = current_app.config.get('MAIL_PASSWORD')
-    if not remitente or not clave_app:
-        raise RuntimeError("Configura MAIL_USERNAME y MAIL_PASSWORD.")
+    if not remitente_smtp or not clave_app:
+        raise RuntimeError(
+            "Configura BREVO_API_KEY y MAIL_FROM_EMAIL para enviar correos."
+        )
 
     mensaje = MIMEText(contenido)
     mensaje['Subject'] = asunto
-    mensaje['From'] = remitente
+    mensaje['From'] = remitente_smtp
     mensaje['To'] = destinatario
-
     with smtplib.SMTP('smtp.gmail.com', 587, timeout=10) as servidor:
         servidor.starttls()
-        servidor.login(remitente, clave_app)
-        servidor.sendmail(remitente, destinatario, mensaje.as_string())
+        servidor.login(remitente_smtp, clave_app)
+        servidor.sendmail(remitente_smtp, destinatario, mensaje.as_string())
 
 def enviar_codigo_email(destinatario, codigo):
     enviar_correo(
@@ -80,8 +106,8 @@ def registro_contratista_disponible():
     configuracion = current_app.config
     return bool(
         configuracion.get('ENABLE_CONTRACTOR_REGISTRATION')
-        and configuracion.get('MAIL_USERNAME')
-        and configuracion.get('MAIL_PASSWORD')
+        and configuracion.get('BREVO_API_KEY')
+        and configuracion.get('MAIL_FROM_EMAIL')
         and configuracion.get('TURNSTILE_SITE_KEY')
         and configuracion.get('TURNSTILE_SECRET_KEY')
     )

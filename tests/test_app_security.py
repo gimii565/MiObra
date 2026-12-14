@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import unittest
@@ -19,6 +20,9 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.app.config.update(
             TESTING=True,
             ENABLE_CONTRACTOR_REGISTRATION=False,
+            BREVO_API_KEY=None,
+            MAIL_FROM_EMAIL=None,
+            MAIL_FROM_NAME="MiObra",
             MAIL_USERNAME=None,
             MAIL_PASSWORD=None,
             TURNSTILE_SITE_KEY=None,
@@ -650,11 +654,86 @@ class ApplicationSecurityTests(unittest.TestCase):
     def enable_public_registration(self):
         self.app.config.update(
             ENABLE_CONTRACTOR_REGISTRATION=True,
-            MAIL_USERNAME="mailer@example.test",
-            MAIL_PASSWORD="test-mail-password",
+            BREVO_API_KEY="test-brevo-api-key",
+            MAIL_FROM_EMAIL="mailer@example.test",
+            MAIL_FROM_NAME="MiObra",
             TURNSTILE_SITE_KEY="test-site-key",
             TURNSTILE_SECRET_KEY="test-secret-key"
         )
+
+    def test_registration_username_does_not_autofill_from_email(self):
+        self.enable_public_registration()
+        response = self.client.get("/registro")
+
+        self.assertIn(
+            'name="usuario" placeholder="Ej: juan123"',
+            response.get_data(as_text=True)
+        )
+        self.assertIn(
+            'autocomplete="off" autocapitalize="none" spellcheck="false"',
+            response.get_data(as_text=True)
+        )
+
+    def test_email_delivery_uses_brevo_https_api(self):
+        self.enable_public_registration()
+        with self.app.app_context(), patch.object(
+            application.urllib.request,
+            "urlopen",
+            return_value=BytesIO(b'{"id":"email-id"}')
+        ) as send_request:
+            application.enviar_codigo_registro(
+                "destinatario@example.test",
+                "123456"
+            )
+
+        request = send_request.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://api.brevo.com/v3/smtp/email"
+        )
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(
+            request.get_header("Api-key"),
+            "test-brevo-api-key"
+        )
+        self.assertEqual(
+            json.loads(request.data),
+            {
+                "sender": {
+                    "name": "MiObra",
+                    "email": "mailer@example.test"
+                },
+                "to": [{"email": "destinatario@example.test"}],
+                "subject": "Verifica tu correo - MiObra",
+                "textContent": (
+                    "Tu código para crear tu cuenta de contratista en MiObra "
+                    "es: 123456\n\nEste código vence en 15 minutos. Si no "
+                    "solicitaste esta cuenta, puedes ignorar este mensaje."
+                )
+            }
+        )
+
+    def test_existing_smtp_email_configuration_remains_supported(self):
+        self.app.config.update(
+            MAIL_USERNAME="mailer@example.test",
+            MAIL_PASSWORD="test-mail-password"
+        )
+        with self.app.app_context(), patch.object(
+            application.smtplib,
+            "SMTP"
+        ) as smtp:
+            application.enviar_codigo_email(
+                "destinatario@example.test",
+                "123456"
+            )
+
+        smtp.assert_called_once_with("smtp.gmail.com", 587, timeout=10)
+        smtp.return_value.__enter__.return_value.starttls.assert_called_once()
+        smtp.return_value.__enter__.return_value.login.assert_called_once_with(
+            "mailer@example.test",
+            "test-mail-password"
+        )
+        smtp.return_value.__enter__.return_value.sendmail.assert_called_once()
 
     def submit_registration(self, **overrides):
         data = {
@@ -714,6 +793,23 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertNotIn(
             "Crear cuenta",
             self.client.get("/login").get_data(as_text=True)
+        )
+
+    def test_public_registration_requires_brevo_even_with_smtp_settings(self):
+        self.app.config.update(
+            ENABLE_CONTRACTOR_REGISTRATION=True,
+            MAIL_USERNAME="mailer@example.test",
+            MAIL_PASSWORD="test-mail-password",
+            TURNSTILE_SITE_KEY="test-site-key",
+            TURNSTILE_SECRET_KEY="test-secret-key"
+        )
+
+        response = self.client.get("/registro")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn(
+            'name="usuario"',
+            response.get_data(as_text=True)
         )
 
     def test_registration_link_appears_when_providers_are_configured(self):
