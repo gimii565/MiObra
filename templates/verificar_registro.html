@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+
+{% block contenido %}
+
+<div style="max-width:440px;margin:60px auto;padding:20px;">
+    <div class="card">
+        <h2 style="text-align:center;margin-bottom:16px;color:var(--primary);">
+            Verifica tu correo
+        </h2>
+
+        {% if error %}
+        <div style="background:#ffe0e0;border:1px solid #ff6b6b;border-radius:8px;
+                    padding:10px;margin-bottom:16px;color:#c00;font-size:14px;">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        {% if mensaje %}
+        <div style="background:#e8f5e9;border:1px solid #81c784;border-radius:8px;
+                    padding:10px;margin-bottom:16px;color:#256029;font-size:14px;">
+            {{ mensaje }}
+        </div>
+        {% endif %}
+
+        <p style="font-size:14px;color:var(--text-muted);margin-bottom:16px;">
+            Ingresa el código de 6 dígitos enviado a tu correo. Vence en 15 minutos.
+        </p>
+
+        <form method="POST" action="{{ url_for('verificar_registro') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="campo">
+                <label>Código de verificación</label>
+                <input type="text" name="codigo" inputmode="numeric" pattern="[0-9]{6}"
+                       maxlength="6" autocomplete="one-time-code" required>
+            </div>
+            <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
+                Verificar y crear cuenta
+            </button>
+        </form>
+
+        {% if registro_habilitado %}
+        <form method="POST" action="{{ url_for('reenviar_codigo_registro') }}"
+              style="margin-top:20px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"
+                 data-action="contractor_signup" style="margin:12px 0;"></div>
+            <button type="submit" class="btn-secondary" style="width:100%;">
+                Reenviar código
+            </button>
+        </form>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        {% endif %}
+
+        <p style="text-align:center;margin-top:16px;font-size:14px;">
+            <a href="{{ url_for('login') }}" style="color:var(--primary);font-weight:700;">
+                Volver a iniciar sesión
+            </a>
+            <br>
+            <a href="{{ url_for('registro') }}" style="font-size:13px;color:var(--text-muted);">
+                Iniciar otro registro
+            </a>
+        </p>
+    </div>
+</div>
+
+{% endblock %}

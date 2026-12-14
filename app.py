@@ -1,10 +1,19 @@
 import os
+import hashlib
+import hmac
+import json
+import re
+import smtplib
+import urllib.error
+import urllib.parse
+import urllib.request
 from dotenv import load_dotenv
 load_dotenv()
-from flask import Flask, abort, render_template, request, redirect, url_for, jsonify, session, make_response
+from flask import Flask, abort, current_app, render_template, request, redirect, url_for, jsonify, session, make_response
 from flask_socketio import SocketIO, emit, join_room
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from config import Config
@@ -14,24 +23,41 @@ from weasyprint import HTML as WPHTML
 import cloudinary
 import cloudinary.uploader
 import secrets
-import hashlib
-import smtplib
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from email.mime.text import MIMEText
 
-def enviar_codigo_email(destinatario, codigo):
-    remitente = os.getenv('MAIL_USERNAME')
-    clave_app = os.getenv('MAIL_PASSWORD')
+def enviar_correo(destinatario, asunto, contenido):
+    remitente = current_app.config.get('MAIL_USERNAME')
+    clave_app = current_app.config.get('MAIL_PASSWORD')
+    if not remitente or not clave_app:
+        raise RuntimeError("Configura MAIL_USERNAME y MAIL_PASSWORD.")
 
-    mensaje = MIMEText(f"Tu código para recuperar tu contraseña en MiObra es: {codigo}\n\nEste código vence en 15 minutos.")
-    mensaje['Subject'] = 'Código de recuperación - MiObra'
+    mensaje = MIMEText(contenido)
+    mensaje['Subject'] = asunto
     mensaje['From'] = remitente
     mensaje['To'] = destinatario
 
-    with smtplib.SMTP('smtp.gmail.com', 587) as servidor:
+    with smtplib.SMTP('smtp.gmail.com', 587, timeout=10) as servidor:
         servidor.starttls()
         servidor.login(remitente, clave_app)
         servidor.sendmail(remitente, destinatario, mensaje.as_string())
+
+def enviar_codigo_email(destinatario, codigo):
+    enviar_correo(
+        destinatario,
+        'Código de recuperación - MiObra',
+        f"Tu código para recuperar tu contraseña en MiObra es: {codigo}\n\n"
+        "Este código vence en 15 minutos."
+    )
+
+def enviar_codigo_registro(destinatario, codigo):
+    enviar_correo(
+        destinatario,
+        'Verifica tu correo - MiObra',
+        f"Tu código para crear tu cuenta de contratista en MiObra es: {codigo}\n\n"
+        "Este código vence en 15 minutos. Si no solicitaste esta cuenta, "
+        "puedes ignorar este mensaje."
+    )
 
 cloudinary.config(
     cloud_name=os.getenv('CLOUDINARY_CLOUD_NAME'),
@@ -48,6 +74,59 @@ socketio = SocketIO(app, async_mode='threading')
 
 UPLOAD_FOLDER = os.path.join('static', 'fotos')
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
+
+def registro_contratista_disponible():
+    configuracion = current_app.config
+    return bool(
+        configuracion.get('ENABLE_CONTRACTOR_REGISTRATION')
+        and configuracion.get('MAIL_USERNAME')
+        and configuracion.get('MAIL_PASSWORD')
+        and configuracion.get('TURNSTILE_SITE_KEY')
+        and configuracion.get('TURNSTILE_SECRET_KEY')
+    )
+
+def verificar_turnstile(token):
+    secreto = current_app.config.get('TURNSTILE_SECRET_KEY')
+    if not token or len(token) > 2048 or not secreto:
+        return False
+
+    datos = urllib.parse.urlencode({
+        'secret': secreto,
+        'response': token,
+    }).encode('utf-8')
+    solicitud = urllib.request.Request(
+        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        data=datos,
+        method='POST'
+    )
+    try:
+        with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
+            resultado = json.loads(respuesta.read().decode('utf-8'))
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        json.JSONDecodeError,
+        UnicodeDecodeError
+    ) as error:
+        current_app.logger.warning(
+            "No se pudo validar Turnstile: %s",
+            type(error).__name__
+        )
+        return False
+    if not isinstance(resultado, dict):
+        return False
+    nombre_host = request.host.partition(':')[0].lower()
+    hostname_verificado = str(resultado.get('hostname') or '').lower()
+    return (
+        resultado.get('success') is True
+        and resultado.get('action') == 'contractor_signup'
+        and hostname_verificado == nombre_host
+    )
+
+def hash_codigo_registro(email, codigo):
+    clave = str(current_app.config['SECRET_KEY']).encode('utf-8')
+    valor = f"registro:{email}:{codigo}".encode('utf-8')
+    return hmac.new(clave, valor, hashlib.sha256).hexdigest()
 
 # ─────────────────────────────────────────
 # MODELOS
@@ -66,6 +145,22 @@ class Usuario(db.Model):
     codigo_reset_expira = db.Column(db.DateTime)
     foto_perfil = db.Column(db.String(200))
     obras = db.relationship('Obra', backref='usuario', lazy=True)
+
+class RegistroContratistaPendiente(db.Model):
+    __tablename__ = 'registros_contratista_pendientes'
+    id = db.Column(db.Integer, primary_key=True)
+    usuario = db.Column(db.String(100), unique=True, nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password_hash = db.Column(db.String(200), nullable=False)
+    nombre_completo = db.Column(db.String(100), nullable=False)
+    apellido = db.Column(db.String(100), nullable=False)
+    telefono = db.Column(db.String(20))
+    codigo_hash = db.Column(db.String(64), nullable=False)
+    expira_en = db.Column(db.DateTime, nullable=False)
+    creado_en = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    ultimo_envio = db.Column(db.DateTime, nullable=False)
+    cantidad_envios = db.Column(db.Integer, default=1, nullable=False)
+    intentos = db.Column(db.Integer, default=0, nullable=False)
 
 class Obra(db.Model):
     __tablename__ = 'obras'
@@ -461,7 +556,7 @@ def login():
     return render_template(
         'login.html',
         error=error,
-        registro_habilitado=app.config['ENABLE_CONTRACTOR_REGISTRATION']
+        registro_habilitado=registro_contratista_disponible()
     )
 
 @app.route('/recuperar-contratista', methods=['GET', 'POST'])
@@ -542,53 +637,284 @@ def registro():
             error='El registro de contratistas está cerrado. Contacta al administrador.',
             registro_habilitado=False
         ), 403
+    if not registro_contratista_disponible():
+        return render_template(
+            'registro.html',
+            error='El registro seguro aún no está configurado. Inténtalo más tarde.',
+            registro_habilitado=False
+        ), 503
+    if request.method == 'GET':
+        return render_template(
+            'registro.html',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        )
+
+    if request.form.get('website', '').strip():
+        return render_template(
+            'registro.html',
+            error='No se pudo completar el registro. Revisa los datos e inténtalo nuevamente.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        )
+    if not verificar_turnstile(request.form.get('cf-turnstile-response', '')):
+        return render_template(
+            'registro.html',
+            error='No se pudo validar la protección anti-spam. Inténtalo nuevamente.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 400
+
+    usuario = request.form.get('usuario', '').strip().lower()
+    email = request.form.get('email', '').strip().lower()
+    password = request.form.get('password', '')
+    confirmar = request.form.get('confirmar', '')
+    nombre_completo = request.form.get('nombre_completo', '').strip()
+    apellido = request.form.get('apellido', '').strip()
+    telefono = request.form.get('telefono', '').strip()
+
+    error = None
+    if not re.fullmatch(r'[a-z0-9._-]{3,32}', usuario):
+        error = 'El usuario debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo.'
+    elif len(email) > 120 or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        error = 'Ingresa un correo electrónico válido.'
+    elif not nombre_completo or len(nombre_completo) > 100:
+        error = 'Ingresa tu nombre (máximo 100 caracteres).'
+    elif not apellido or len(apellido) > 100:
+        error = 'Ingresa tu apellido (máximo 100 caracteres).'
+    elif len(telefono) > 20:
+        error = 'El teléfono no puede superar los 20 caracteres.'
+    elif len(password) < 8 or len(password) > 128:
+        error = 'La contraseña debe tener entre 8 y 128 caracteres.'
+    elif password != confirmar:
+        error = 'Las contraseñas no coinciden.'
+
+    if error:
+        return render_template(
+            'registro.html',
+            error=error,
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 400
+
+    ahora = datetime.now()
+    RegistroContratistaPendiente.query.filter(
+        RegistroContratistaPendiente.expira_en <= ahora
+    ).delete(synchronize_session=False)
+    if (
+        Usuario.query.filter(db.func.lower(Usuario.usuario) == usuario).first()
+        or Usuario.query.filter(db.func.lower(Usuario.email) == email).first()
+    ):
+        db.session.commit()
+        return render_template(
+            'registro.html',
+            error='No se pudo iniciar el registro. Revisa el usuario y el correo, o intenta recuperar tu cuenta.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 400
+
+    pendiente = RegistroContratistaPendiente.query.filter(
+        db.or_(
+            RegistroContratistaPendiente.usuario == usuario,
+            RegistroContratistaPendiente.email == email
+        )
+    ).first()
+    if pendiente:
+        db.session.commit()
+        session['registro_pendiente_id'] = pendiente.id
+        return redirect(url_for('verificar_registro'))
+
+    codigo = f"{secrets.randbelow(1_000_000):06d}"
+    pendiente = RegistroContratistaPendiente(
+        usuario=usuario,
+        email=email,
+        password_hash=generate_password_hash(password),
+        nombre_completo=nombre_completo,
+        apellido=apellido,
+        telefono=telefono or None,
+        codigo_hash=hash_codigo_registro(email, codigo),
+        expira_en=ahora + timedelta(minutes=15),
+        ultimo_envio=ahora
+    )
+    db.session.add(pendiente)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return render_template(
+            'registro.html',
+            error='No se pudo iniciar el registro. Revisa el usuario y el correo, o intenta nuevamente.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 400
+
+    try:
+        enviar_codigo_registro(email, codigo)
+    except (OSError, RuntimeError, smtplib.SMTPException):
+        current_app.logger.exception("No se pudo enviar el código de registro")
+        db.session.delete(pendiente)
+        db.session.commit()
+        return render_template(
+            'registro.html',
+            error='No se pudo enviar el código de verificación. Inténtalo más tarde.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 503
+
+    session['registro_pendiente_id'] = pendiente.id
+    return redirect(url_for('verificar_registro'))
+
+@app.route('/verificar-registro', methods=['GET', 'POST'])
+def verificar_registro():
+    if not registro_contratista_disponible():
+        session.pop('registro_pendiente_id', None)
+        return redirect(url_for('login'))
+
+    pendiente_id = session.get('registro_pendiente_id')
+    pendiente = db.session.get(RegistroContratistaPendiente, pendiente_id)
+    if not pendiente:
+        session.pop('registro_pendiente_id', None)
+        return redirect(url_for('registro'))
+
+    ahora = datetime.now()
+    if ahora >= pendiente.expira_en:
+        db.session.delete(pendiente)
+        db.session.commit()
+        session.pop('registro_pendiente_id', None)
+        return redirect(url_for('registro'))
+
     error = None
     if request.method == 'POST':
-        usuario         = request.form['usuario'].strip()
-        email           = request.form.get('email', '').strip()
-        password        = request.form['password']
-        confirmar       = request.form['confirmar']
-        nombre_completo = request.form.get('nombre_completo', '').strip()
-        apellido        = request.form.get('apellido', '').strip()
-        telefono        = request.form.get('telefono', '').strip()
-
-        if password != confirmar:
-            error = 'Las contraseñas no coinciden'
-        elif Usuario.query.filter_by(usuario=usuario).first():
-            error = 'Ese usuario ya existe'
-        elif len(password) < 8:
-            error = 'La contraseña debe tener al menos 8 caracteres'
-        else:
-            u = Usuario(
-                usuario=usuario,
-                email=email,
-                password=generate_password_hash(password),
-                nombre_completo=nombre_completo,
-                apellido=apellido,
-                telefono=telefono
+        codigo = request.form.get('codigo', '').strip()
+        codigo_valido = (
+            re.fullmatch(r'\d{6}', codigo)
+            and hmac.compare_digest(
+                pendiente.codigo_hash,
+                hash_codigo_registro(pendiente.email, codigo)
             )
-            db.session.add(u)
-            db.session.flush()
-
-            if 'foto' in request.files:
-                file = request.files['foto']
-                if file and file.filename and allowed_file(file.filename):
-                    public_id = secure_filename(f"perfil_{u.id}_{file.filename}").rsplit('.', 1)[0]
-                    resultado = cloudinary.uploader.upload(
-                        file,
-                        folder="planilla_obras",
-                        public_id=public_id
-                    )
-                    u.foto_perfil = resultado['secure_url']
-
+        )
+        if not codigo_valido:
+            pendiente.intentos += 1
+            if pendiente.intentos >= 5:
+                db.session.delete(pendiente)
+                db.session.commit()
+                session.pop('registro_pendiente_id', None)
+                return render_template(
+                    'verificar_registro.html',
+                    error='Se alcanzó el máximo de intentos. Inicia el registro nuevamente.',
+                    registro_habilitado=False
+                ), 429
             db.session.commit()
+            error = 'El código es incorrecto. Revisa el correo e inténtalo nuevamente.'
+        elif (
+            Usuario.query.filter(
+                db.func.lower(Usuario.usuario) == pendiente.usuario
+            ).first()
+            or Usuario.query.filter(
+                db.func.lower(Usuario.email) == pendiente.email
+            ).first()
+        ):
+            db.session.delete(pendiente)
+            db.session.commit()
+            session.pop('registro_pendiente_id', None)
+            return redirect(url_for('login'))
+        else:
+            usuario = Usuario(
+                usuario=pendiente.usuario,
+                email=pendiente.email,
+                password=pendiente.password_hash,
+                nombre_completo=pendiente.nombre_completo,
+                apellido=pendiente.apellido,
+                telefono=pendiente.telefono
+            )
+            db.session.add(usuario)
+            db.session.delete(pendiente)
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                pendiente = db.session.get(
+                    RegistroContratistaPendiente,
+                    pendiente_id
+                )
+                if pendiente:
+                    db.session.delete(pendiente)
+                    db.session.commit()
+                session.pop('registro_pendiente_id', None)
+                return redirect(url_for('login'))
+
             session.clear()
-            session['usuario_id']     = u.id
-            session['usuario_nombre'] = u.usuario
-            session['foto_perfil']    = u.foto_perfil or ''
+            session['usuario_id'] = usuario.id
+            session['usuario_nombre'] = usuario.usuario
+            session['foto_perfil'] = usuario.foto_perfil or ''
             return redirect(url_for('contratista'))
 
-    return render_template('registro.html', error=error, registro_habilitado=True)
+    return render_template(
+        'verificar_registro.html',
+        error=error,
+        registro_habilitado=True,
+        turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+    )
+
+@app.route('/reenviar-codigo-registro', methods=['POST'])
+def reenviar_codigo_registro():
+    if not registro_contratista_disponible():
+        return redirect(url_for('login'))
+
+    pendiente = db.session.get(
+        RegistroContratistaPendiente,
+        session.get('registro_pendiente_id')
+    )
+    if not pendiente or datetime.now() >= pendiente.expira_en:
+        session.pop('registro_pendiente_id', None)
+        return redirect(url_for('registro'))
+
+    if not verificar_turnstile(request.form.get('cf-turnstile-response', '')):
+        return render_template(
+            'verificar_registro.html',
+            error='No se pudo validar la protección anti-spam. Inténtalo nuevamente.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 400
+    if pendiente.cantidad_envios >= 3:
+        return render_template(
+            'verificar_registro.html',
+            error='Ya se alcanzó el máximo de envíos. Inicia el registro nuevamente más tarde.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 429
+    if datetime.now() - pendiente.ultimo_envio < timedelta(seconds=60):
+        return render_template(
+            'verificar_registro.html',
+            error='Espera un minuto antes de solicitar otro código.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 429
+
+    codigo = f"{secrets.randbelow(1_000_000):06d}"
+    try:
+        enviar_codigo_registro(pendiente.email, codigo)
+    except (OSError, RuntimeError, smtplib.SMTPException):
+        current_app.logger.exception("No se pudo reenviar el código de registro")
+        return render_template(
+            'verificar_registro.html',
+            error='No se pudo enviar el código. Inténtalo más tarde.',
+            registro_habilitado=True,
+            turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+        ), 503
+
+    pendiente.codigo_hash = hash_codigo_registro(pendiente.email, codigo)
+    pendiente.expira_en = datetime.now() + timedelta(minutes=15)
+    pendiente.ultimo_envio = datetime.now()
+    pendiente.cantidad_envios += 1
+    pendiente.intentos = 0
+    db.session.commit()
+    return render_template(
+        'verificar_registro.html',
+        mensaje='Enviamos un nuevo código a tu correo.',
+        registro_habilitado=True,
+        turnstile_site_key=app.config['TURNSTILE_SITE_KEY']
+    )
 
 @app.route('/logout', methods=['POST'])
 def logout():

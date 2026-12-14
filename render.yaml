@@ -9,3 +9,13 @@ services:
         sync: false
       - key: SECRET_KEY
         sync: false
+      - key: ENABLE_CONTRACTOR_REGISTRATION
+        value: "true"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false

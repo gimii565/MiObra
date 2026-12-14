@@ -20,7 +20,7 @@
         {% endif %}
 
         {% if registro_habilitado %}
-        <form method="POST" action="/registro" enctype="multipart/form-data">
+        <form method="POST" action="/registro">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="campo">
                 <label>Nombre</label>
@@ -32,40 +32,56 @@
             </div>
             <div class="campo">
                 <label>Usuario</label>
-                <input type="text" name="usuario" placeholder="Ej: juan123" required autocomplete="off">
+                <input type="text" name="usuario" placeholder="Ej: juan123"
+                       minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+"
+                       title="Usa de 3 a 32 letras, números, punto, guion o guion bajo."
+                       required autocomplete="username">
             </div>
             <div class="campo">
                 <label>Correo electrónico</label>
-                <input type="email" name="email" placeholder="tu@correo.com" required autocomplete="off">
+                <input type="email" name="email" placeholder="tu@correo.com"
+                       maxlength="120" required autocomplete="email">
             </div>
             <div class="campo">
                 <label>Teléfono (opcional)</label>
-                <input type="tel" name="telefono" placeholder="Ej: 70000000" autocomplete="off">
-            </div>
-            <div class="campo">
-                <label>Foto de perfil (opcional)</label>
-                <input type="file" name="foto" accept="image/*"
-                       style="width:100%;padding:10px;border:2px dashed var(--primary);
-                              border-radius:12px;background:var(--bg);cursor:pointer;">
+                <input type="tel" name="telefono" placeholder="Ej: 70000000"
+                       maxlength="20" autocomplete="tel">
             </div>
             <div class="campo">
                 <label>Contraseña</label>
                 <div style="position:relative;">
-                    <input type="password" name="password" id="pass-reg" placeholder="Mínimo 8 caracteres" minlength="8" required autocomplete="new-password" style="width:100%;padding-right:40px;">
+                    <input type="password" name="password" id="pass-reg"
+                           placeholder="Mínimo 8 caracteres" minlength="8" maxlength="128"
+                           required autocomplete="new-password"
+                           style="width:100%;padding-right:40px;">
                     <i class="bi bi-eye" onclick="togglePassword('pass-reg', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
                 </div>
             </div>
             <div class="campo">
                 <label>Confirmar contraseña</label>
                 <div style="position:relative;">
-                    <input type="password" name="confirmar" id="pass-reg-confirmar" placeholder="Repite la contraseña" required autocomplete="new-password" style="width:100%;padding-right:40px;">
+                    <input type="password" name="confirmar" id="pass-reg-confirmar"
+                           placeholder="Repite la contraseña" maxlength="128"
+                           required autocomplete="new-password"
+                           style="width:100%;padding-right:40px;">
                     <i class="bi bi-eye" onclick="togglePassword('pass-reg-confirmar', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
                 </div>
             </div>
+            <div aria-hidden="true" style="position:absolute;left:-10000px;">
+                <label for="sitio-web">Deja este campo vacío</label>
+                <input id="sitio-web" type="text" name="website"
+                       tabindex="-1" autocomplete="off">
+            </div>
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"
+                 data-action="contractor_signup" style="margin:12px 0;"></div>
             <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
                 Crear cuenta
             </button>
         </form>
+        <p style="text-align:center;margin-top:12px;font-size:13px;color:var(--text-muted);">
+            Te enviaremos un código para verificar tu correo. Después podrás subir una foto desde tu perfil.
+        </p>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
         {% endif %}
 
         <p style="text-align:center;margin-top:16px;font-size:14px;color:var(--text-muted);">

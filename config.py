@@ -25,8 +25,12 @@ class Config:
             raise RuntimeError("Configura SECRET_KEY como variable de entorno.")
         SECRET_KEY = secrets.token_hex(32)
     ENABLE_CONTRACTOR_REGISTRATION = os.getenv(
-        "ENABLE_CONTRACTOR_REGISTRATION", "false"
+        "ENABLE_CONTRACTOR_REGISTRATION", "true"
     ).lower() == "true"
+    MAIL_USERNAME = os.getenv("MAIL_USERNAME")
+    MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
+    TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY")
+    TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY")
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = os.getenv(

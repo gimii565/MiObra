@@ -2,6 +2,8 @@ import os
 import re
 import unittest
 from datetime import date, timedelta
+from io import BytesIO
+from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-only-secret"
@@ -16,6 +18,10 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.app.config.update(
             TESTING=True,
             ENABLE_CONTRACTOR_REGISTRATION=False,
+            MAIL_USERNAME=None,
+            MAIL_PASSWORD=None,
+            TURNSTILE_SITE_KEY=None,
+            TURNSTILE_SECRET_KEY=None,
             WTF_CSRF_ENABLED=False
         )
         with self.app.app_context():
@@ -610,6 +616,195 @@ class ApplicationSecurityTests(unittest.TestCase):
             legacy_login.get_data(as_text=True)
         )
         self.assertEqual(self.client.get("/recuperar-trabajador").status_code, 404)
+
+    def enable_public_registration(self):
+        self.app.config.update(
+            ENABLE_CONTRACTOR_REGISTRATION=True,
+            MAIL_USERNAME="mailer@example.test",
+            MAIL_PASSWORD="test-mail-password",
+            TURNSTILE_SITE_KEY="test-site-key",
+            TURNSTILE_SECRET_KEY="test-secret-key"
+        )
+
+    def submit_registration(self, **overrides):
+        data = {
+            "nombre_completo": "Nuevo",
+            "apellido": "Contratista",
+            "usuario": "nuevo.contratista",
+            "email": "nuevo@example.test",
+            "telefono": "70000000",
+            "password": "una-clave-segura",
+            "confirmar": "una-clave-segura",
+            "cf-turnstile-response": "valid-turnstile-token"
+        }
+        data.update(overrides)
+        return self.client.post("/registro", data=data)
+
+    def test_public_registration_creates_account_only_after_email_code(self):
+        self.enable_public_registration()
+        with patch.object(application, "verificar_turnstile", return_value=True), \
+             patch.object(application, "enviar_codigo_registro") as send_code:
+            response = self.submit_registration()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/verificar-registro")
+        with self.app.app_context():
+            pending = application.RegistroContratistaPendiente.query.one()
+            self.assertEqual(pending.email, "nuevo@example.test")
+            self.assertNotEqual(pending.password_hash, "una-clave-segura")
+            self.assertIsNone(
+                application.Usuario.query.filter_by(
+                    usuario="nuevo.contratista"
+                ).first()
+            )
+        codigo = send_code.call_args.args[1]
+
+        response = self.client.post(
+            "/verificar-registro",
+            data={"codigo": codigo}
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            user = application.Usuario.query.filter_by(
+                usuario="nuevo.contratista"
+            ).one()
+            self.assertEqual(user.email, "nuevo@example.test")
+            self.assertEqual(
+                application.RegistroContratistaPendiente.query.count(),
+                0
+            )
+        with self.client.session_transaction() as session:
+            self.assertIn("usuario_id", session)
+
+    def test_public_registration_fails_closed_without_provider_settings(self):
+        self.app.config.update(ENABLE_CONTRACTOR_REGISTRATION=True)
+        response = self.client.get("/registro")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn(
+            "Crear cuenta",
+            self.client.get("/login").get_data(as_text=True)
+        )
+
+    def test_registration_link_appears_when_providers_are_configured(self):
+        self.enable_public_registration()
+        login_page = self.client.get("/login")
+        registration_page = self.client.get("/registro")
+
+        self.assertIn("Crear cuenta", login_page.get_data(as_text=True))
+        self.assertEqual(registration_page.status_code, 200)
+        self.assertIn(
+            'data-sitekey="test-site-key"',
+            registration_page.get_data(as_text=True)
+        )
+
+    def test_public_registration_rejects_invalid_turnstile(self):
+        self.enable_public_registration()
+        with patch.object(application, "verificar_turnstile", return_value=False), \
+             patch.object(application, "enviar_codigo_registro") as send_code:
+            response = self.submit_registration()
+
+        self.assertEqual(response.status_code, 400)
+        send_code.assert_not_called()
+        with self.app.app_context():
+            self.assertEqual(
+                application.RegistroContratistaPendiente.query.count(),
+                0
+            )
+            self.assertIsNone(
+                application.Usuario.query.filter_by(
+                    usuario="nuevo.contratista"
+                ).first()
+            )
+
+    def test_turnstile_requires_expected_action_and_hostname(self):
+        self.app.config["TURNSTILE_SECRET_KEY"] = "test-secret-key"
+        with self.app.test_request_context(
+            "/registro",
+            base_url="https://miobra.onrender.com"
+        ):
+            with patch.object(
+                application.urllib.request,
+                "urlopen",
+                return_value=BytesIO(
+                    b'{"success":true,"action":"contractor_signup",'
+                    b'"hostname":"miobra.onrender.com"}'
+                )
+            ):
+                self.assertTrue(application.verificar_turnstile("valid-token"))
+
+            with patch.object(
+                application.urllib.request,
+                "urlopen",
+                return_value=BytesIO(
+                    b'{"success":true,"action":"contractor_signup",'
+                    b'"hostname":"attacker.example"}'
+                )
+            ):
+                self.assertFalse(application.verificar_turnstile("valid-token"))
+
+    def test_registration_code_limited_to_five_attempts(self):
+        self.enable_public_registration()
+        with patch.object(application, "verificar_turnstile", return_value=True), \
+             patch.object(application, "enviar_codigo_registro") as send_code:
+            self.assertEqual(self.submit_registration().status_code, 302)
+        codigo_correcto = send_code.call_args.args[1]
+        codigo_incorrecto = (
+            "000000" if codigo_correcto != "000000" else "000001"
+        )
+
+        for _ in range(5):
+            response = self.client.post(
+                "/verificar-registro",
+                data={"codigo": codigo_incorrecto}
+            )
+
+        self.assertEqual(response.status_code, 429)
+        with self.app.app_context():
+            self.assertEqual(
+                application.RegistroContratistaPendiente.query.count(),
+                0
+            )
+            self.assertIsNone(
+                application.Usuario.query.filter_by(
+                    usuario="nuevo.contratista"
+                ).first()
+            )
+
+    def test_registration_resend_has_cooldown(self):
+        self.enable_public_registration()
+        with patch.object(application, "verificar_turnstile", return_value=True), \
+             patch.object(application, "enviar_codigo_registro") as send_code:
+            self.assertEqual(self.submit_registration().status_code, 302)
+            response = self.client.post(
+                "/reenviar-codigo-registro",
+                data={"cf-turnstile-response": "valid-turnstile-token"}
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(send_code.call_count, 1)
+
+    def test_registration_email_failure_does_not_leave_pending_account(self):
+        self.enable_public_registration()
+        with patch.object(application, "verificar_turnstile", return_value=True), \
+             patch.object(
+                 application,
+                 "enviar_codigo_registro",
+                 side_effect=RuntimeError("SMTP unavailable")
+             ), patch.object(application.app.logger, "exception"):
+            response = self.submit_registration()
+
+        self.assertEqual(response.status_code, 503)
+        with self.app.app_context():
+            self.assertEqual(
+                application.RegistroContratistaPendiente.query.count(),
+                0
+            )
+            self.assertIsNone(
+                application.Usuario.query.filter_by(
+                    usuario="nuevo.contratista"
+                ).first()
+            )
 
     def test_chat_api_does_not_accept_unauthenticated_messages(self):
         response = self.client.post("/api/enviar_mensaje", json={
