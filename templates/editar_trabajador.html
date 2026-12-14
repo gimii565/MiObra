@@ -26,10 +26,9 @@
             <label>Sueldo por día (Bs.)</label>
             <input type="number" name="jornal_dia" value="{{ jornal_dia }}" min="0" step="0.01" required>
         </div>
-        <div class="campo">
-            <label>Sueldo por noche (Bs.)</label>
-            <input type="number" name="jornal_noche" value="{{ jornal_noche }}" min="0" step="0.01">
-        </div>
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">
+            Jornal de noche: Bs. {{ "%.2f"|format(jornal_noche) }} (la mitad del jornal diario).
+        </p>
         <button type="submit" class="btn-primary">Guardar Cambios</button>
     </form>
 </div>

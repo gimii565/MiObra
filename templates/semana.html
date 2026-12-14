@@ -20,7 +20,7 @@
 <div class="card" style="margin-bottom: 20px;">
     <p>Rol: <strong>{{ trabajador.rol }}</strong></p>
     <p>Jornal día: <strong>Bs. {{ semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia }}</strong></p>
-    <p>Jornal noche: <strong>Bs. {{ semana.jornal_noche if semana.jornal_noche is not none else trabajador.jornal_noche }}</strong></p>
+    <p>Jornal noche: <strong>Bs. {{ semana.jornal_noche if semana.jornal_noche is not none else ((semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia) / 2) }}</strong></p>
     <p>Semana del: <strong>{{ semana.fecha_inicio }}</strong></p>
     <p>Saldo anterior: <strong>Bs. {{ semana.saldo_anterior }}</strong></p>
     <h2 style="margin-top:10px;">Saldo esta semana: <span id="saldo-total" style="color:var(--primary);">Bs. {{ saldo_semana }}</span></h2>
@@ -41,10 +41,13 @@
 </div>
 
 <h2 style="margin-bottom:15px;">Asistencia de la semana</h2>
+<p style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">
+    Las horas extra se calculan proporcionalmente con una jornada base de 8 horas: jornal diario ÷ 8 × horas registradas. Se permiten turnos que crucen medianoche.
+</p>
 <div class="card" style="margin-bottom:20px;"
     data-semana-id="{{ semana.id }}"
     data-jornal-dia="{{ semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia }}"
-    data-jornal-noche="{{ semana.jornal_noche if semana.jornal_noche is not none else trabajador.jornal_noche }}"
+    data-jornal-noche="{{ semana.jornal_noche if semana.jornal_noche is not none else ((semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia) / 2) }}"
     data-solo-lectura="{{ 'true' if not puede_editar_asistencia else 'false' }}">
     <table style="width:100%;border-collapse:collapse;">
         <thead>
@@ -60,7 +63,10 @@
             {% for dia in dias_semana %}
             {% set asist = asistencias.get(dia) %}
             {% set tipo_actual = asist.tipo if asist else 'ninguno' %}
-            <tr style="border-bottom:1px solid var(--border);" id="fila-{{ dia }}" data-tipo-actual="{{ tipo_actual }}">
+            {% set detalle_extra = horas_extra.get(dia) %}
+            <tr style="border-bottom:1px solid var(--border);" id="fila-{{ dia }}"
+                data-tipo-actual="{{ tipo_actual }}"
+                data-extra-minutos="{{ detalle_extra.minutos if detalle_extra else 0 }}">
                 <td style="padding:10px;text-transform:capitalize;font-weight:bold;font-size:13px;">{{ dia }}</td>
                 <td style="padding:6px;text-align:center;">
                     <button onclick="marcar('{{ dia }}', 'medio')" id="btn-{{ dia }}-medio"
@@ -79,6 +85,38 @@
                         class="btn-asist {% if tipo_actual == 'noche' or tipo_actual == 'medio_noche' or tipo_actual == 'completo_noche' %}activo-noche{% endif %}">
                         <i class="bi bi-moon-stars-fill"></i> Noche
                     </button>
+                </td>
+            </tr>
+            <tr style="border-bottom:1px solid var(--border);">
+                <td colspan="4" style="padding:8px 10px;">
+                    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+                        <strong style="font-size:13px;">Horas extra</strong>
+                        {% if puede_editar_asistencia %}
+                        <div style="display:flex;gap:4px;align-items:center;">
+                            <input type="time" id="extra-inicio-{{ dia }}"
+                                value="{{ asist.hora_extra_inicio.strftime('%H:%M') if asist and asist.hora_extra_inicio else '' }}"
+                                aria-label="Hora extra de inicio del {{ dia }}"
+                                style="width:92px;padding:6px;">
+                            <span>-</span>
+                            <input type="time" id="extra-fin-{{ dia }}"
+                                value="{{ asist.hora_extra_fin.strftime('%H:%M') if asist and asist.hora_extra_fin else '' }}"
+                                aria-label="Hora extra de fin del {{ dia }}"
+                                style="width:92px;padding:6px;">
+                            <button type="button" class="btn-secondary" id="btn-extra-{{ dia }}"
+                                onclick="guardarHorasExtra('{{ dia }}')"
+                                style="padding:6px 8px;">Guardar</button>
+                        </div>
+                        {% else %}
+                        {% if asist and asist.hora_extra_inicio and asist.hora_extra_fin %}
+                        <span>{{ asist.hora_extra_inicio.strftime('%H:%M') }} - {{ asist.hora_extra_fin.strftime('%H:%M') }}</span>
+                        {% else %}<span>—</span>{% endif %}
+                        {% endif %}
+                    </div>
+                    <small id="res-extra-{{ dia }}" style="display:block;margin-top:4px;color:var(--text-muted);">
+                        {% if detalle_extra %}
+                        {{ (detalle_extra.minutos // 60) }} h {{ (detalle_extra.minutos % 60) }} min · Bs. {{ "%.2f"|format(detalle_extra.monto) }}
+                        {% else %}Sin horas extra{% endif %}
+                    </small>
                 </td>
             </tr>
             {% endfor %}
@@ -100,6 +138,14 @@
         <tr style="border-bottom:1px solid var(--border);">
             <td style="padding:8px;">Turnos de noche</td>
             <td style="padding:8px;text-align:right;font-weight:bold;" id="res-noches">0</td>
+        </tr>
+        <tr>
+            <td style="padding:8px;">Horas extra</td>
+            <td style="padding:8px;text-align:right;font-weight:bold;" id="res-extra-horas">0 h</td>
+        </tr>
+        <tr>
+            <td style="padding:8px;">Pago por horas extra</td>
+            <td style="padding:8px;text-align:right;font-weight:bold;" id="res-extra-monto">Bs. 0.00</td>
         </tr>
         <tr style="background:var(--bg);">
             <td style="padding:10px;font-weight:bold;">Total ganado</td>
@@ -162,7 +208,7 @@ document.querySelectorAll('[id^="fila-"]').forEach(tr => {
     asistencias[dia] = tr.dataset.tipoActual;
 });
 
-const jornalDia   = parseFloat(document.querySelector('[data-jornal-dia]').dataset.jornalDia);
+const jornalDia   = parseFloat(document.querySelector('[data-jornal-dia]').dataset.jornalDia) || 0;
 const jornalNoche = parseFloat(document.querySelector('[data-jornal-noche]').dataset.jornalNoche);
 const semanaId    = document.querySelector('[data-semana-id]').dataset.semanaId;
 const fechaInicio = new Date("{{ semana.fecha_inicio }}T00:00:00");
@@ -183,6 +229,15 @@ diasSemana.forEach((dia, idx) => {
                 btn.title = soloLectura ? 'Semana pasada — solo lectura' : 'Aún no es este día';
             }
         });
+        ['inicio', 'fin'].forEach(extremo => {
+            const entrada = document.getElementById(`extra-${extremo}-${dia}`);
+            if (entrada) entrada.disabled = true;
+        });
+        const btnExtra = document.getElementById(`btn-extra-${dia}`);
+        if (btnExtra) {
+            btnExtra.disabled = true;
+            btnExtra.title = soloLectura ? 'Semana pasada — solo lectura' : 'Aún no es este día';
+        }
     }
 });
 
@@ -267,6 +322,7 @@ function actualizarBotones(dia, tipo) {
 
 function actualizarResumen() {
     let completos = 0, medios = 0, noches = 0;
+    let minutosExtraTotal = 0, montoExtraTotal = 0;
     diasSemana.forEach(dia => {
         const tipo = asistencias[dia];
         if (tipo === 'completo')            completos++;
@@ -274,13 +330,77 @@ function actualizarResumen() {
         else if (tipo === 'noche')          noches++;
         else if (tipo === 'medio_noche')    { medios++; noches++; }
         else if (tipo === 'completo_noche') { completos++; noches++; }
+        const minutosExtra = calcularMinutosExtra(dia);
+        const montoExtra = Math.round(
+            (minutosExtra * jornalDia / (8 * 60) + Number.EPSILON) * 100
+        ) / 100;
+        minutosExtraTotal += minutosExtra;
+        montoExtraTotal += montoExtra;
+        document.getElementById(`res-extra-${dia}`).textContent = minutosExtra
+            ? `${Math.floor(minutosExtra / 60)} h ${minutosExtra % 60} min · Bs. ${montoExtra.toFixed(2)}`
+            : 'Sin horas extra';
     });
-    const total = (completos * jornalDia) + (medios * jornalDia / 2) + (noches * jornalNoche);
+    const total = (completos * jornalDia) + (medios * jornalDia / 2)
+        + (noches * jornalNoche) + montoExtraTotal;
     document.getElementById('res-completos').textContent = completos;
     document.getElementById('res-medios').textContent    = medios;
     document.getElementById('res-noches').textContent    = noches;
+    document.getElementById('res-extra-horas').textContent =
+        `${Math.floor(minutosExtraTotal / 60)} h ${minutosExtraTotal % 60} min`;
+    document.getElementById('res-extra-monto').textContent =
+        'Bs. ' + montoExtraTotal.toFixed(2);
     document.getElementById('res-total').textContent     = 'Bs. ' + total.toFixed(2);
 }
+
+function calcularMinutosExtra(dia) {
+    const entradaInicio = document.getElementById(`extra-inicio-${dia}`);
+    const entradaFin = document.getElementById(`extra-fin-${dia}`);
+    if (!entradaInicio || !entradaFin) {
+        return Number(document.getElementById(`fila-${dia}`).dataset.extraMinutos) || 0;
+    }
+    const inicio = entradaInicio.value;
+    const fin = entradaFin.value;
+    if (!inicio || !fin) return 0;
+    const [horaInicio, minutoInicio] = inicio.split(':').map(Number);
+    const [horaFin, minutoFin] = fin.split(':').map(Number);
+    const minutosInicio = horaInicio * 60 + minutoInicio;
+    const minutosFin = horaFin * 60 + minutoFin;
+    const duracion = minutosFin - minutosInicio;
+    if (duracion === 0) return 0;
+    return duracion > 0 ? duracion : duracion + 24 * 60;
+}
+
+function guardarHorasExtra(dia) {
+    if (soloLectura) return;
+    fetch('/api/horas-extra', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+        },
+        body: JSON.stringify({
+            semana_id: semanaId,
+            dia: dia,
+            hora_inicio: document.getElementById(`extra-inicio-${dia}`).value,
+            hora_fin: document.getElementById(`extra-fin-${dia}`).value
+        })
+    })
+    .then(async respuesta => {
+        const datos = await respuesta.json();
+        if (!respuesta.ok) throw new Error(datos.error || 'No se pudieron guardar las horas extra.');
+        return datos;
+    })
+    .then(datos => {
+        actualizarResumen();
+        document.getElementById('saldo-total').textContent = 'Bs. ' + datos.saldo;
+    })
+    .catch(error => alert(error.message));
+}
+
+diasSemana.forEach(dia => ['inicio', 'fin'].forEach(extremo => {
+    const entrada = document.getElementById(`extra-${extremo}-${dia}`);
+    if (entrada) entrada.addEventListener('input', actualizarResumen);
+}));
 
 actualizarResumen();
 </script>

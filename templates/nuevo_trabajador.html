@@ -43,10 +43,9 @@
             <label>Jornal de día (Bs.)</label>
             <input type="number" name="jornal_dia" min="0" step="0.01" required>
         </div>
-        <div class="campo">
-            <label>Jornal de noche (Bs.)</label>
-            <input type="number" name="jornal_noche" min="0" step="0.01">
-        </div>
+        <p style="font-size:13px;color:var(--text-muted);">
+            Jornal de noche: la mitad del jornal diario (Bs. <span id="jornal-noche-calculado">0,00</span>), calculado automáticamente.
+        </p>
         <button type="submit" class="btn-primary" style="width:100%;margin-bottom:28px;">
             Crear trabajador y generar código
         </button>
@@ -82,10 +81,9 @@
                 <label>Sueldo por día (Bs.)</label>
                 <input type="number" name="jornal_dia" placeholder="Ej: 120" min="0" step="0.01" required>
             </div>
-            <div class="campo">
-                <label>Sueldo por noche (Bs.)</label>
-                <input type="number" name="jornal_noche" placeholder="Opcional" min="0" step="0.01">
-            </div>
+            <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">
+                Jornal de noche: la mitad del jornal diario (Bs. <span id="jornal-noche-invitado">0,00</span>), calculado automáticamente.
+            </p>
             <button type="submit" class="btn-primary" style="width:100%;">
                 <i class="bi bi-envelope-fill"></i> Enviar invitación
             </button>
@@ -137,6 +135,23 @@ function seleccionar(id, nombre, tel) {
     document.getElementById('resultados').innerHTML = '';
     document.getElementById('buscador').value = nombre;
 }
+</script>
+
+<script>
+document.querySelectorAll('input[name="jornal_dia"]').forEach(input => {
+    const salida = input.closest('form').querySelector(
+        '[id^="jornal-noche-"]'
+    );
+    if (!salida) return;
+    const actualizar = () => {
+        const jornal = Number(input.value);
+        salida.textContent = Number.isFinite(jornal)
+            ? (jornal / 2).toFixed(2).replace('.', ',')
+            : '0,00';
+    };
+    input.addEventListener('input', actualizar);
+    actualizar();
+});
 </script>
 
 {% endblock %}

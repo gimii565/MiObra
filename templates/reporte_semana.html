@@ -146,6 +146,8 @@
 </div>
 
 <div class="pagina">
+    {% set jornal_dia_semana = semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia %}
+    {% set jornal_noche_semana = semana.jornal_noche if semana.jornal_noche is not none else jornal_dia_semana / 2 %}
 
     <div class="header">
         <div>
@@ -160,8 +162,8 @@
         <div class="dato"><label>Obra</label><span>{{ obra.nombre }}</span></div>
         <div class="dato"><label>Rol</label><span>{{ trabajador.rol | capitalize }}</span></div>
         <div class="dato"><label>Semana del</label><span>{{ semana.fecha_inicio }}</span></div>
-        <div class="dato"><label>Jornal día</label><span>Bs. {{ trabajador.jornal_dia }}</span></div>
-        <div class="dato"><label>Jornal noche</label><span>Bs. {{ trabajador.jornal_noche }}</span></div>
+        <div class="dato"><label>Jornal día</label><span>Bs. {{ jornal_dia_semana }}</span></div>
+        <div class="dato"><label>Jornal noche</label><span>Bs. {{ jornal_noche_semana }}</span></div>
         <div class="dato"><label>Saldo anterior</label><span>Bs. {{ "%.2f"|format(semana.saldo_anterior) }}</span></div>
         <div class="dato"><label>Contratista</label><span>{{ contratista.nombre_completo }}</span></div>
     </div>
@@ -173,6 +175,7 @@
                 <th>Día</th>
                 <th>Tipo</th>
                 <th>Jornal (Bs.)</th>
+                <th>Horas extra</th>
             </tr>
         </thead>
         <tbody>
@@ -180,17 +183,25 @@
             {% for dia in dias_semana %}
             {% set asist = asistencias.get(dia) %}
             {% set tipo = asist.tipo if asist else 'ninguno' %}
-            {% if tipo == 'completo' %}{% set ganado = trabajador.jornal_dia %}{% set lt = 'Día completo' %}
-            {% elif tipo == 'medio' %}{% set ganado = trabajador.jornal_dia / 2 %}{% set lt = 'Medio día' %}
-            {% elif tipo == 'noche' %}{% set ganado = trabajador.jornal_noche %}{% set lt = 'Solo noche' %}
-            {% elif tipo == 'medio_noche' %}{% set ganado = (trabajador.jornal_dia / 2) + trabajador.jornal_noche %}{% set lt = 'Medio + noche' %}
-            {% elif tipo == 'completo_noche' %}{% set ganado = trabajador.jornal_dia + trabajador.jornal_noche %}{% set lt = 'Completo + noche' %}
+            {% if tipo == 'completo' %}{% set ganado = jornal_dia_semana %}{% set lt = 'Día completo' %}
+            {% elif tipo == 'medio' %}{% set ganado = jornal_dia_semana / 2 %}{% set lt = 'Medio día' %}
+            {% elif tipo == 'noche' %}{% set ganado = jornal_noche_semana %}{% set lt = 'Solo noche' %}
+            {% elif tipo == 'medio_noche' %}{% set ganado = (jornal_dia_semana / 2) + jornal_noche_semana %}{% set lt = 'Medio + noche' %}
+            {% elif tipo == 'completo_noche' %}{% set ganado = jornal_dia_semana + jornal_noche_semana %}{% set lt = 'Completo + noche' %}
             {% else %}{% set ganado = 0 %}{% set lt = 'No asistió' %}{% endif %}
+            {% set extra = horas_extra.get(dia) %}
+            {% if extra %}{% set ganado = ganado + extra.monto %}{% endif %}
             <tr>
                 <td style="text-transform:capitalize;font-weight:600;">{{ dia }}</td>
                 <td><span class="badge tipo-{{ tipo }}">{{ lt }}</span></td>
                 <td style="font-weight:{% if ganado > 0 %}700{% else %}400{% endif %};color:{% if ganado > 0 %}#059669{% else %}#94a3b8{% endif %};">
                     {% if ganado > 0 %}Bs. {{ "%.2f"|format(ganado) }}{% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if extra and asist %}
+                    {{ asist.hora_extra_inicio.strftime('%H:%M') }} - {{ asist.hora_extra_fin.strftime('%H:%M') }}
+                    ({{ extra.minutos // 60 }} h {{ extra.minutos % 60 }} min)
+                    {% else %}—{% endif %}
                 </td>
             </tr>
             {% endfor %}

@@ -2,7 +2,7 @@ import json
 import os
 import re
 import unittest
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from io import BytesIO
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -217,6 +217,144 @@ class ApplicationSecurityTests(unittest.TestCase):
         )
         self.assertEqual(total, application.Decimal("0.30"))
 
+    def test_overtime_uses_eighth_of_daily_wage_and_supports_overnight(self):
+        asistencia = application.Asistencia(
+            dia="lunes",
+            tipo="ninguno",
+            hora_extra_inicio=time(22, 0),
+            hora_extra_fin=time(2, 0)
+        )
+        self.assertEqual(
+            application.minutos_horas_extra(asistencia),
+            4 * 60
+        )
+        self.assertEqual(
+            application.pago_horas_extra(asistencia, application.Decimal("130")),
+            application.Decimal("65.00")
+        )
+        self.assertEqual(
+            application.total_jornal_semana(
+                [asistencia], application.Decimal("130"), application.Decimal("65")
+            ),
+            application.Decimal("65.00")
+        )
+
+    def test_contractor_can_save_validated_overtime_hours(self):
+        self.login_as_contractor(self.other_owner_id)
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        response = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "18:00",
+            "hora_fin": "22:00"
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["extra_minutos"], 240)
+        self.assertEqual(response.json["extra_monto"], 50.0)
+        self.assertEqual(response.json["saldo"], 110.0)
+        with self.app.app_context():
+            asistencia = application.Asistencia.query.filter_by(
+                semana_id=self.semana_id, dia=dia
+            ).one()
+            self.assertEqual(asistencia.hora_extra_inicio, time(18, 0))
+            self.assertEqual(asistencia.hora_extra_fin, time(22, 0))
+
+    def test_overtime_rejects_missing_end_time_and_shifts_over_16_hours(self):
+        self.login_as_contractor(self.other_owner_id)
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        missing_end = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "18:00",
+            "hora_fin": ""
+        })
+        too_long = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "00:00",
+            "hora_fin": "17:00"
+        })
+        same_time = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "18:00",
+            "hora_fin": "18:00"
+        })
+        self.assertEqual(missing_end.status_code, 400)
+        self.assertEqual(too_long.status_code, 400)
+        self.assertEqual(same_time.status_code, 400)
+
+    def test_week_report_shows_overtime_hours_and_amount(self):
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        with self.app.app_context():
+            semana = application.db.session.get(
+                application.Semana, self.semana_id
+            )
+            semana.asistencias.append(application.Asistencia(
+                dia=dia,
+                tipo="ninguno",
+                hora_extra_inicio=time(18, 0),
+                hora_extra_fin=time(22, 0)
+            ))
+            application.db.session.commit()
+        self.login_as_contractor(self.other_owner_id)
+        response = self.client.get(
+            f"/trabajador/{self.trabajador_id}/semana/reporte"
+            f"?obra_id={self.other_obra_id}"
+        )
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("18:00 - 22:00", html)
+        self.assertIn("4 h 0 min", html)
+        self.assertIn("Bs. 50.00", html)
+
+    def test_worker_week_shows_overtime_without_edit_controls(self):
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        with self.app.app_context():
+            semana = application.db.session.get(
+                application.Semana, self.semana_id
+            )
+            semana.asistencias.append(application.Asistencia(
+                dia=dia,
+                tipo="ninguno",
+                hora_extra_inicio=time(18, 0),
+                hora_extra_fin=time(22, 0)
+            ))
+            asignacion_id = application.TrabajadorObra.query.filter_by(
+                trabajador_id=self.trabajador_id,
+                obra_id=self.other_obra_id
+            ).one().id
+            application.db.session.commit()
+
+        self.login_as_contractor(self.other_owner_id)
+        contractor_week = self.client.get(
+            f"/trabajador/{self.trabajador_id}/semana"
+            f"?obra_id={self.other_obra_id}"
+        )
+        self.assertEqual(contractor_week.status_code, 200)
+        input_id = f'id="extra-inicio-{dia}"'
+        self.assertIn(input_id, contractor_week.get_data(as_text=True))
+
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["trabajador_id"] = self.trabajador_id
+            session["trabajador_obra_id"] = asignacion_id
+        worker_week = self.client.get(
+            f"/mi-semana/{self.trabajador_id}?obra_id={self.other_obra_id}"
+        )
+        html = worker_week.get_data(as_text=True)
+        self.assertEqual(worker_week.status_code, 200)
+        self.assertNotIn(input_id, html)
+        self.assertIn("18:00 - 22:00", html)
+
     def test_weekly_pay_rate_is_not_changed_by_later_worker_edits(self):
         with self.app.app_context():
             semana = application.db.session.get(application.Semana, self.semana_id)
@@ -274,7 +412,7 @@ class ApplicationSecurityTests(unittest.TestCase):
             "apellido": "Trabajador",
             "rol": "ayuco",
             "jornal_dia": "120",
-            "jornal_noche": "60",
+            "jornal_noche": "99",
         }
         self.assertEqual(self.client.post(
             f"/obra/{self.obra_id}/trabajador/nuevo", data=payload
@@ -284,6 +422,11 @@ class ApplicationSecurityTests(unittest.TestCase):
             self.client.get(f"/obra/{self.obra_id}/trabajador/nuevo").status_code,
             200
         )
+        form_html = self.client.get(
+            f"/obra/{self.obra_id}/trabajador/nuevo"
+        ).get_data(as_text=True)
+        self.assertIn("calculado automáticamente", form_html)
+        self.assertNotIn('name="jornal_noche"', form_html)
         response = self.client.post(
             f"/obra/{self.obra_id}/trabajador/nuevo",
             data=payload,
@@ -307,6 +450,8 @@ class ApplicationSecurityTests(unittest.TestCase):
                 asignacion.codigo_acceso_hash,
                 application.hash_codigo_acceso(codigo)
             )
+            self.assertEqual(trabajador.jornal_noche, application.Decimal("60.00"))
+            self.assertEqual(asignacion.jornal_noche, application.Decimal("60.00"))
             worker_columns = {
                 column["name"]
                 for column in application.db.inspect(
@@ -637,6 +782,12 @@ class ApplicationSecurityTests(unittest.TestCase):
                     "ALTER TABLE trabajador_obras DROP COLUMN codigo_acceso_hash"
                 ))
                 connection.execute(application.text(
+                    "ALTER TABLE asistencias DROP COLUMN hora_extra_inicio"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE asistencias DROP COLUMN hora_extra_fin"
+                ))
+                connection.execute(application.text(
                     "ALTER TABLE trabajadores ADD COLUMN usuario VARCHAR(100)"
                 ))
                 connection.execute(application.text(
@@ -678,6 +829,13 @@ class ApplicationSecurityTests(unittest.TestCase):
                 "usuario", "password", "email", "codigo_reset",
                 "codigo_reset_expira"
             }.isdisjoint(worker_columns))
+            assistance_columns = {
+                column["name"]
+                for column in inspector.get_columns("asistencias")
+            }
+            self.assertTrue({
+                "hora_extra_inicio", "hora_extra_fin"
+            }.issubset(assistance_columns))
 
     def test_public_account_creation_is_closed(self):
         with self.app.app_context():

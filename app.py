@@ -235,6 +235,8 @@ class Asistencia(db.Model):
     semana_id = db.Column(db.Integer, db.ForeignKey('semanas.id'), nullable=False)
     dia = db.Column(db.String(10), nullable=False)
     tipo = db.Column(db.String(20), default='ninguno')
+    hora_extra_inicio = db.Column(db.Time)
+    hora_extra_fin = db.Column(db.Time)
 
 class Pago(db.Model):
     __tablename__ = 'pagos'
@@ -341,6 +343,33 @@ def decimal_porcentaje(valor):
         raise InvalidOperation('El porcentaje debe ser finito.')
     return porcentaje.quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
+def minutos_horas_extra(asistencia):
+    inicio = asistencia.hora_extra_inicio
+    fin = asistencia.hora_extra_fin
+    if inicio is None or fin is None:
+        return 0
+    inicio_minutos = inicio.hour * 60 + inicio.minute
+    fin_minutos = fin.hour * 60 + fin.minute
+    duracion = fin_minutos - inicio_minutos
+    return duracion if duracion > 0 else duracion + 24 * 60
+
+def pago_horas_extra(asistencia, jornal_dia):
+    minutos = minutos_horas_extra(asistencia)
+    return decimal_monto(
+        Decimal(minutos) * decimal_monto(jornal_dia) / Decimal(8 * 60)
+    )
+
+def detalles_horas_extra(asistencias, jornal_dia):
+    return {
+        asistencia.dia: {
+            'minutos': minutos_horas_extra(asistencia),
+            'monto': pago_horas_extra(asistencia, jornal_dia)
+        }
+        for asistencia in asistencias
+        if asistencia.hora_extra_inicio is not None
+        and asistencia.hora_extra_fin is not None
+    }
+
 def total_jornal_semana(asistencias, jornal_dia, jornal_noche):
     jornal_dia = decimal_monto(jornal_dia)
     jornal_noche = decimal_monto(jornal_noche)
@@ -352,10 +381,15 @@ def total_jornal_semana(asistencias, jornal_dia, jornal_noche):
         'medio_noche': medio_dia + jornal_noche,
         'completo_noche': jornal_dia + jornal_noche
     }
-    return sum(
+    total_regular = sum(
         (valores.get(asistencia.tipo, CERO_MONETARIO) for asistencia in asistencias),
         CERO_MONETARIO
     )
+    total_extra = sum(
+        (pago_horas_extra(asistencia, jornal_dia) for asistencia in asistencias),
+        CERO_MONETARIO
+    )
+    return decimal_monto(total_regular + total_extra)
 
 def calcular_saldo(semana, porcentaje_bono=None):
     t = semana.trabajador
@@ -368,8 +402,8 @@ def calcular_saldo(semana, porcentaje_bono=None):
         jornal_dia = jornal_dia if jornal_dia is not None else (
             asignacion.jornal_dia if asignacion and asignacion.jornal_dia is not None else t.jornal_dia
         )
-        jornal_noche = jornal_noche if jornal_noche is not None else (
-            asignacion.jornal_noche if asignacion and asignacion.jornal_noche is not None else t.jornal_noche
+        jornal_noche = jornal_noche if jornal_noche is not None else decimal_monto(
+            decimal_monto(jornal_dia) / Decimal(2)
         )
 
     jornal_semana = total_jornal_semana(
@@ -520,19 +554,14 @@ def jornal_para_obra(obra_id, trabajador):
         trabajador_id=trabajador.id, obra_id=obra_id
     ).order_by(TrabajadorObra.id.desc()).first()
     if asignacion:
-        return (
-            decimal_monto(
-                asignacion.jornal_dia
-                if asignacion.jornal_dia is not None
-                else trabajador.jornal_dia
-            ),
-            decimal_monto(
-                asignacion.jornal_noche
-                if asignacion.jornal_noche is not None
-                else trabajador.jornal_noche
-            )
+        jornal_dia = decimal_monto(
+            asignacion.jornal_dia
+            if asignacion.jornal_dia is not None
+            else trabajador.jornal_dia
         )
-    return decimal_monto(trabajador.jornal_dia), decimal_monto(trabajador.jornal_noche)
+    else:
+        jornal_dia = decimal_monto(trabajador.jornal_dia)
+    return jornal_dia, decimal_monto(jornal_dia / Decimal(2))
 
 def nueva_semana(trabajador_id, obra_id, fecha_inicio, saldo_anterior):
     trabajador = Trabajador.query.get_or_404(trabajador_id)
@@ -1161,8 +1190,8 @@ def responder_solicitud(solicitud_id):
         to_existente.jornal_dia = (
             solicitud.jornal_dia if solicitud.jornal_dia is not None else t.jornal_dia
         )
-        to_existente.jornal_noche = (
-            solicitud.jornal_noche if solicitud.jornal_noche is not None else t.jornal_noche
+        to_existente.jornal_noche = decimal_monto(
+            decimal_monto(to_existente.jornal_dia) / Decimal(2)
         )
         to_existente.rol = solicitud.rol or t.rol
     else:
@@ -1174,8 +1203,12 @@ def responder_solicitud(solicitud_id):
             jornal_dia=(
                 solicitud.jornal_dia if solicitud.jornal_dia is not None else t.jornal_dia
             ),
-            jornal_noche=(
-                solicitud.jornal_noche if solicitud.jornal_noche is not None else t.jornal_noche
+            jornal_noche=decimal_monto(
+                decimal_monto(
+                    solicitud.jornal_dia
+                    if solicitud.jornal_dia is not None
+                    else t.jornal_dia
+                ) / Decimal(2)
             ),
             rol=solicitud.rol or t.rol
         )
@@ -1395,9 +1428,7 @@ def nuevo_trabajador(obra_id):
         rol = request.form.get('rol', 'ayuco')
         try:
             jornal_dia = decimal_monto(request.form.get('jornal_dia', ''))
-            jornal_noche = decimal_monto(
-                request.form.get('jornal_noche') or jornal_dia / Decimal(2)
-            )
+            jornal_noche = decimal_monto(jornal_dia / Decimal(2))
         except (InvalidOperation, TypeError, ValueError):
             error = 'Ingresa jornales válidos.'
         else:
@@ -1512,9 +1543,7 @@ def invitar_trabajador(obra_id):
     try:
         trabajador_id = int(request.form['trabajador_id'])
         jornal_dia = decimal_monto(request.form['jornal_dia'])
-        jornal_noche = decimal_monto(
-            request.form.get('jornal_noche') or jornal_dia / Decimal(2)
-        )
+        jornal_noche = decimal_monto(jornal_dia / Decimal(2))
     except (KeyError, InvalidOperation, TypeError, ValueError):
         abort(400)
     rol           = request.form.get('rol', 'ayuco')
@@ -1591,9 +1620,7 @@ def editar_trabajador(trab_id):
     if request.method == 'POST':
         try:
             nuevo_jornal_dia = decimal_monto(request.form['jornal_dia'])
-            nuevo_jornal_noche = decimal_monto(
-                request.form.get('jornal_noche') or nuevo_jornal_dia / Decimal(2)
-            )
+            nuevo_jornal_noche = decimal_monto(nuevo_jornal_dia / Decimal(2))
         except (KeyError, InvalidOperation, TypeError, ValueError):
             abort(400)
         rol = request.form.get('rol', 'ayuco')
@@ -1685,12 +1712,20 @@ def ver_semana(trabajador_id):
 
     dias        = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
     asistencias = {a.dia: a for a in semana.asistencias}
+    jornal_dia_semana = (
+        semana.jornal_dia
+        if semana.jornal_dia is not None
+        else jornal_para_obra(obra_id, trabajador)[0]
+    )
 
     return render_template('semana.html',
         trabajador=trabajador,
         semana=semana,
         dias=dias,
         asistencias=asistencias,
+        horas_extra=detalles_horas_extra(
+            semana.asistencias, jornal_dia_semana
+        ),
         saldo_semana=calcular_saldo(semana),
         sabado=sabado,
         semana_offset=semana_offset,
@@ -1728,6 +1763,11 @@ def descargar_reporte_pdf(trabajador_id):
 
     asistencias = {a.dia: a for a in semana.asistencias}
     saldo_semana = calcular_saldo(semana)
+    jornal_dia_semana = (
+        semana.jornal_dia
+        if semana.jornal_dia is not None
+        else jornal_para_obra(obra_id, trabajador)[0]
+    )
 
     total_jornales = (semana.saldo_anterior or 0) + total_jornal_semana(
         semana.asistencias, semana.jornal_dia, semana.jornal_noche
@@ -1741,6 +1781,9 @@ def descargar_reporte_pdf(trabajador_id):
         contratista=contratista,
         semana=semana,
         asistencias=asistencias,
+        horas_extra=detalles_horas_extra(
+            semana.asistencias, jornal_dia_semana
+        ),
         saldo_semana=round(saldo_semana, 2),
         total_jornales=round(total_jornales, 2),
         total_pagos=round(total_pagos, 2),
@@ -1783,6 +1826,11 @@ def reporte_semana(trabajador_id):
 
     asistencias = {a.dia: a for a in semana.asistencias}
     saldo_semana = calcular_saldo(semana)
+    jornal_dia_semana = (
+        semana.jornal_dia
+        if semana.jornal_dia is not None
+        else jornal_para_obra(obra_id, trabajador)[0]
+    )
 
     total_jornales = (semana.saldo_anterior or 0) + total_jornal_semana(
         semana.asistencias, semana.jornal_dia, semana.jornal_noche
@@ -1796,6 +1844,9 @@ def reporte_semana(trabajador_id):
         contratista=contratista,
         semana=semana,
         asistencias=asistencias,
+        horas_extra=detalles_horas_extra(
+            semana.asistencias, jornal_dia_semana
+        ),
         saldo_semana=round(saldo_semana, 2),
         total_jornales=round(total_jornales, 2),
         total_pagos=round(total_pagos, 2),
@@ -1877,10 +1928,8 @@ def datos_reporte_obra(obra_id):
             )
         jornal_noche = semana.jornal_noche
         if jornal_noche is None:
-            jornal_noche = (
-                asignacion.jornal_noche
-                if asignacion and asignacion.jornal_noche is not None
-                else trabajador.jornal_noche
+            jornal_noche = decimal_monto(
+                decimal_monto(jornal_dia) / Decimal(2)
             )
 
         asistencias = {asistencia.dia: asistencia.tipo for asistencia in semana.asistencias}
@@ -2044,6 +2093,11 @@ def mi_semana(trabajador_id):
 
     dias        = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
     asistencias = {a.dia: a for a in semana.asistencias}
+    jornal_dia_semana = (
+        semana.jornal_dia
+        if semana.jornal_dia is not None
+        else jornal_para_obra(obra_id, trabajador)[0]
+    )
 
     sabado = lunes + timedelta(days=5)
     return render_template('semana.html',
@@ -2051,6 +2105,9 @@ def mi_semana(trabajador_id):
         semana=semana,
         dias=dias,
         asistencias=asistencias,
+        horas_extra=detalles_horas_extra(
+            semana.asistencias, jornal_dia_semana
+        ),
         saldo_semana=calcular_saldo(semana),
         lunes=lunes,
         sabado=sabado,
@@ -2204,16 +2261,13 @@ def guardar_asistencia():
     except (KeyError, TypeError, ValueError):
         abort(400)
     semana = semana_autorizada(semana_id)
-    lunes_actual = date.today() - timedelta(days=date.today().weekday())
     dia = data.get('dia')
     tipo = data.get('tipo', 'ninguno') or 'ninguno'
     dias = {'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'}
     tipos = {'ninguno', 'medio', 'completo', 'noche', 'medio_noche', 'completo_noche'}
-    if semana.fecha_inicio != lunes_actual or dia not in dias or tipo not in tipos:
+    if dia not in dias or tipo not in tipos:
         abort(400)
-    dia_semana = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'].index(dia)
-    if semana.fecha_inicio + timedelta(days=dia_semana) > date.today():
-        abort(400)
+    validar_dia_asistencia_editable(semana, dia)
     asistencia = Asistencia.query.filter_by(semana_id=semana_id, dia=dia).first()
     if asistencia:
         asistencia.tipo = tipo
@@ -2222,6 +2276,93 @@ def guardar_asistencia():
         db.session.add(asistencia)
     db.session.commit()
     return jsonify({'saldo': float(calcular_saldo(semana))})
+
+def validar_dia_asistencia_editable(semana, dia):
+    dias = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
+    lunes_actual = date.today() - timedelta(days=date.today().weekday())
+    if semana.fecha_inicio != lunes_actual or dia not in dias:
+        abort(400)
+    dia_semana = dias.index(dia)
+    if semana.fecha_inicio + timedelta(days=dia_semana) > date.today():
+        abort(400)
+
+@app.route('/api/horas-extra', methods=['POST'])
+def guardar_horas_extra():
+    if not session.get('usuario_id') or session.get('trabajador_id'):
+        return jsonify({'error': 'No autorizado'}), 401
+    data = request.get_json()
+    if not isinstance(data, dict):
+        abort(400)
+    try:
+        semana_id = int(data['semana_id'])
+    except (KeyError, TypeError, ValueError):
+        abort(400)
+    semana = semana_autorizada(semana_id)
+    dia = data.get('dia')
+    validar_dia_asistencia_editable(semana, dia)
+
+    valores_hora = []
+    for campo in ('hora_inicio', 'hora_fin'):
+        valor = data.get(campo, '')
+        if valor in (None, ''):
+            valores_hora.append(None)
+            continue
+        if not isinstance(valor, str) or not re.fullmatch(
+            r'(?:[01]\d|2[0-3]):[0-5]\d', valor
+        ):
+            return jsonify({'error': 'Ingresa horas válidas.'}), 400
+        valores_hora.append(datetime.strptime(valor, '%H:%M').time())
+
+    hora_inicio, hora_fin = valores_hora
+    if (hora_inicio is None) != (hora_fin is None):
+        return jsonify({
+            'error': 'Ingresa la hora de inicio y la hora de fin.'
+        }), 400
+
+    minutos_extra = 0
+    if hora_inicio is not None:
+        inicio_minutos = hora_inicio.hour * 60 + hora_inicio.minute
+        fin_minutos = hora_fin.hour * 60 + hora_fin.minute
+        minutos_extra = fin_minutos - inicio_minutos
+        if minutos_extra == 0:
+            return jsonify({
+                'error': 'La hora de inicio y la hora de fin deben ser distintas.'
+            }), 400
+        if minutos_extra < 0:
+            minutos_extra += 24 * 60
+        if minutos_extra > 16 * 60:
+            return jsonify({
+                'error': 'El turno de horas extra no puede superar 16 horas.'
+            }), 400
+
+    asistencia = Asistencia.query.filter_by(
+        semana_id=semana.id, dia=dia
+    ).first()
+    if asistencia is None and hora_inicio is not None:
+        asistencia = Asistencia(
+            semana_id=semana.id, dia=dia, tipo='ninguno'
+        )
+        db.session.add(asistencia)
+    if asistencia is not None:
+        asistencia.hora_extra_inicio = hora_inicio
+        asistencia.hora_extra_fin = hora_fin
+    db.session.commit()
+
+    jornal_dia = semana.jornal_dia
+    if jornal_dia is None:
+        jornal_dia = jornal_para_obra(
+            semana.obra_id, semana.trabajador
+        )[0]
+    extra_monto = (
+        pago_horas_extra(asistencia, jornal_dia)
+        if asistencia is not None
+        else CERO_MONETARIO
+    )
+    return jsonify({
+        'saldo': float(calcular_saldo(semana)),
+        'extra_minutos': minutos_extra,
+        'extra_monto': float(extra_monto)
+    })
 
 # ─────────────────────────────────────────
 # TRABAJADORES — ARCHIVAR / ELIMINAR
@@ -2797,6 +2938,10 @@ def migrar_columnas_existentes():
         },
         'trabajador_obras': {
             'codigo_acceso_hash': 'VARCHAR(64)'
+        },
+        'asistencias': {
+            'hora_extra_inicio': 'TIME',
+            'hora_extra_fin': 'TIME'
         }
     }
     columnas_monetarias = {
