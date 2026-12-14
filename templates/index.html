@@ -1,5 +1,29 @@
 {% extends 'base.html' %}
 
+{% block title %}MiObra | Control de obras, jornales y pagos{% endblock %}
+{% block meta_description %}MiObra ayuda a contratistas de construcción a administrar obras, asistencia, jornales, pagos y saldos, mientras sus trabajadores consultan su semana desde el celular.{% endblock %}
+{% block meta_robots %}index,follow{% endblock %}
+{% block seo_head %}
+<link rel="canonical" href="{{ public_base_url }}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MiObra">
+<meta property="og:title" content="MiObra | Control de obras, jornales y pagos">
+<meta property="og:description" content="Administra obras, trabajadores, asistencia, jornales y pagos desde el celular.">
+<meta property="og:url" content="{{ public_base_url }}/">
+<meta property="og:image" content="{{ public_base_url }}/static/icon-512.png">
+<meta property="og:locale" content="es_BO">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{{ {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MiObra",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Web, Android",
+    "url": public_base_url ~ "/",
+    "description": "Control de obras, asistencia, jornales y pagos para contratistas de construcción."
+}|tojson }}</script>
+{% endblock %}
+
 {% block contenido %}
 
 <div style="height:calc(100vh - 56px);display:flex;flex-direction:column;
@@ -18,7 +42,7 @@
     </h1>
     <p style="color:var(--text-muted);font-size:clamp(12px, 3.5vw, 15px);
               margin-bottom:clamp(16px, 4vh, 32px);text-align:center;">
-        Control de jornales y pagos en obras
+        Controla obras, asistencia, jornales y pagos desde tu celular
     </p>
 
     <!-- Cards -->

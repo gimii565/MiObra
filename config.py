@@ -31,6 +31,12 @@ class Config:
     MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
     TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY")
     TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY")
+    PUBLIC_BASE_URL = os.getenv(
+        "PUBLIC_BASE_URL", "https://miobra.onrender.com"
+    ).rstrip("/")
+    GOOGLE_SITE_VERIFICATION = os.getenv(
+        "GOOGLE_SITE_VERIFICATION", ""
+    ).strip()
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = os.getenv(

@@ -25,6 +25,7 @@ import cloudinary.uploader
 import secrets
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from email.mime.text import MIMEText
+from xml.sax.saxutils import escape as escape_xml
 
 def enviar_correo(destinatario, asunto, contenido):
     remitente = current_app.config.get('MAIL_USERNAME')
@@ -530,7 +531,9 @@ def utilidades():
         calcular_saldo=calcular_saldo,
         session=session,
         today=date.today,
-        bs=formato_bs
+        bs=formato_bs,
+        public_base_url=app.config['PUBLIC_BASE_URL'],
+        google_site_verification=app.config['GOOGLE_SITE_VERIFICATION']
     )
 
 # ─────────────────────────────────────────
@@ -974,6 +977,39 @@ def index():
     if session.get('trabajador_id'):
         return redirect(url_for('trabajador_inicio'))
     return render_template('index.html')
+
+@app.route('/robots.txt')
+def robots_txt():
+    base_url = app.config['PUBLIC_BASE_URL']
+    contenido = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /contratista\n"
+        "Disallow: /obra/\n"
+        "Disallow: /perfil\n"
+        "Disallow: /chats\n"
+        "Disallow: /api/\n"
+        "Disallow: /trabajador/inicio\n"
+        "Disallow: /trabajador/perfil\n"
+        "Disallow: /mi-semana/\n"
+        f"Sitemap: {base_url}/sitemap.xml\n"
+    )
+    return make_response(contenido, 200, {'Content-Type': 'text/plain; charset=utf-8'})
+
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    url = escape_xml(f"{app.config['PUBLIC_BASE_URL']}/")
+    contenido = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f'<url><loc>{url}</loc></url>'
+        '</urlset>'
+    )
+    return make_response(
+        contenido,
+        200,
+        {'Content-Type': 'application/xml; charset=utf-8'}
+    )
 
 @app.route('/trabajador/inicio')
 def trabajador_inicio():

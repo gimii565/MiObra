@@ -4,6 +4,7 @@ import unittest
 from datetime import date, timedelta
 from io import BytesIO
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-only-secret"
@@ -128,6 +129,35 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertEqual(
             [icon["sizes"] for icon in manifest["icons"]],
             ["192x192", "512x512"]
+        )
+
+    def test_public_homepage_has_indexing_metadata_and_sitemap(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('name="robots" content="index,follow"', html)
+        self.assertIn(
+            'rel="canonical" href="https://miobra.onrender.com/"',
+            html
+        )
+        self.assertIn('"@type": "SoftwareApplication"', html)
+
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertIn(
+            "Sitemap: https://miobra.onrender.com/sitemap.xml",
+            robots.get_data(as_text=True)
+        )
+
+        sitemap = self.client.get("/sitemap.xml")
+        self.assertEqual(sitemap.status_code, 200)
+        root = ElementTree.fromstring(sitemap.data)
+        self.assertEqual(
+            root.find(
+                "{http://www.sitemaps.org/schemas/sitemap/0.9}url/"
+                "{http://www.sitemaps.org/schemas/sitemap/0.9}loc"
+            ).text,
+            "https://miobra.onrender.com/"
         )
 
         worker_response = self.client.get("/static/sw.js")

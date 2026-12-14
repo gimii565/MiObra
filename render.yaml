@@ -19,3 +19,7 @@ services:
         sync: false
       - key: TURNSTILE_SECRET_KEY
         sync: false
+      - key: PUBLIC_BASE_URL
+        value: https://miobra.onrender.com
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
