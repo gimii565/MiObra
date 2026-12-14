@@ -341,7 +341,11 @@ class ApplicationSecurityTests(unittest.TestCase):
         )
         self.assertEqual(contractor_week.status_code, 200)
         input_id = f'id="extra-inicio-{dia}"'
-        self.assertIn(input_id, contractor_week.get_data(as_text=True))
+        contractor_html = contractor_week.get_data(as_text=True)
+        self.assertIn(input_id, contractor_html)
+        self.assertIn("Hr. extras", contractor_html)
+        self.assertIn("Desde", contractor_html)
+        self.assertIn("Hasta", contractor_html)
 
         with self.client.session_transaction() as session:
             session.clear()

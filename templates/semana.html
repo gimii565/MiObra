@@ -42,20 +42,22 @@
 
 <h2 style="margin-bottom:15px;">Asistencia de la semana</h2>
 <p style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">
-    Las horas extra se calculan proporcionalmente con una jornada base de 8 horas: jornal diario ÷ 8 × horas registradas. Se permiten turnos que crucen medianoche.
+    Registra las horas extra de cada día; el total se calcula automáticamente.
 </p>
 <div class="card" style="margin-bottom:20px;"
     data-semana-id="{{ semana.id }}"
     data-jornal-dia="{{ semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia }}"
     data-jornal-noche="{{ semana.jornal_noche if semana.jornal_noche is not none else ((semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia) / 2) }}"
     data-solo-lectura="{{ 'true' if not puede_editar_asistencia else 'false' }}">
-    <table style="width:100%;border-collapse:collapse;">
+    <div style="overflow-x:auto;">
+    <table style="width:100%;min-width:560px;border-collapse:collapse;">
         <thead>
             <tr style="background:var(--bg);">
                 <th style="padding:10px;text-align:left;">Día</th>
                 <th style="padding:10px;text-align:center;">Medio</th>
                 <th style="padding:10px;text-align:center;">Completo</th>
                 <th style="padding:10px;text-align:center;">Noche</th>
+                <th style="padding:10px;text-align:center;">Hr. extras</th>
             </tr>
         </thead>
         <tbody>
@@ -86,32 +88,28 @@
                         <i class="bi bi-moon-stars-fill"></i> Noche
                     </button>
                 </td>
-            </tr>
-            <tr style="border-bottom:1px solid var(--border);">
-                <td colspan="4" style="padding:8px 10px;">
-                    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
-                        <strong style="font-size:13px;">Horas extra</strong>
-                        {% if puede_editar_asistencia %}
-                        <div style="display:flex;gap:4px;align-items:center;">
+                <td style="padding:8px;text-align:center;min-width:180px;">
+                    {% if puede_editar_asistencia %}
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;text-align:left;">
+                        <label style="font-size:11px;">Desde
                             <input type="time" id="extra-inicio-{{ dia }}"
                                 value="{{ asist.hora_extra_inicio.strftime('%H:%M') if asist and asist.hora_extra_inicio else '' }}"
-                                aria-label="Hora extra de inicio del {{ dia }}"
-                                style="width:92px;padding:6px;">
-                            <span>-</span>
+                                aria-label="Hora extra desde del {{ dia }}"
+                                style="display:block;width:100%;padding:5px;">
+                        </label>
+                        <label style="font-size:11px;">Hasta
                             <input type="time" id="extra-fin-{{ dia }}"
                                 value="{{ asist.hora_extra_fin.strftime('%H:%M') if asist and asist.hora_extra_fin else '' }}"
-                                aria-label="Hora extra de fin del {{ dia }}"
-                                style="width:92px;padding:6px;">
-                            <button type="button" class="btn-secondary" id="btn-extra-{{ dia }}"
-                                onclick="guardarHorasExtra('{{ dia }}')"
-                                style="padding:6px 8px;">Guardar</button>
-                        </div>
-                        {% else %}
-                        {% if asist and asist.hora_extra_inicio and asist.hora_extra_fin %}
-                        <span>{{ asist.hora_extra_inicio.strftime('%H:%M') }} - {{ asist.hora_extra_fin.strftime('%H:%M') }}</span>
-                        {% else %}<span>—</span>{% endif %}
-                        {% endif %}
+                                aria-label="Hora extra hasta del {{ dia }}"
+                                style="display:block;width:100%;padding:5px;">
+                        </label>
                     </div>
+                    <button type="button" class="btn-secondary" id="btn-extra-{{ dia }}"
+                        onclick="guardarHorasExtra('{{ dia }}')"
+                        style="margin-top:5px;padding:5px 8px;">Guardar</button>
+                    {% elif asist and asist.hora_extra_inicio and asist.hora_extra_fin %}
+                    {{ asist.hora_extra_inicio.strftime('%H:%M') }} - {{ asist.hora_extra_fin.strftime('%H:%M') }}
+                    {% else %}—{% endif %}
                     <small id="res-extra-{{ dia }}" style="display:block;margin-top:4px;color:var(--text-muted);">
                         {% if detalle_extra %}
                         {{ (detalle_extra.minutos // 60) }} h {{ (detalle_extra.minutos % 60) }} min · Bs. {{ "%.2f"|format(detalle_extra.monto) }}
@@ -122,6 +120,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 
 <div class="card" style="margin-bottom:20px;background:var(--secondary-bg);">
