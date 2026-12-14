@@ -247,8 +247,8 @@ class ApplicationSecurityTests(unittest.TestCase):
         response = self.client.post("/api/horas-extra", json={
             "semana_id": self.semana_id,
             "dia": dia,
-            "hora_inicio": "18:00",
-            "hora_fin": "22:00"
+            "hora_inicio": "22:00",
+            "hora_fin": "02:00"
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["extra_minutos"], 240)
@@ -258,8 +258,8 @@ class ApplicationSecurityTests(unittest.TestCase):
             asistencia = application.Asistencia.query.filter_by(
                 semana_id=self.semana_id, dia=dia
             ).one()
-            self.assertEqual(asistencia.hora_extra_inicio, time(18, 0))
-            self.assertEqual(asistencia.hora_extra_fin, time(22, 0))
+            self.assertEqual(asistencia.hora_extra_inicio, time(22, 0))
+            self.assertEqual(asistencia.hora_extra_fin, time(2, 0))
 
     def test_overtime_rejects_missing_end_time_and_shifts_over_16_hours(self):
         self.login_as_contractor(self.other_owner_id)
@@ -269,7 +269,7 @@ class ApplicationSecurityTests(unittest.TestCase):
         missing_end = self.client.post("/api/horas-extra", json={
             "semana_id": self.semana_id,
             "dia": dia,
-            "hora_inicio": "18:00",
+            "hora_inicio": "22:00",
             "hora_fin": ""
         })
         too_long = self.client.post("/api/horas-extra", json={
@@ -281,12 +281,35 @@ class ApplicationSecurityTests(unittest.TestCase):
         same_time = self.client.post("/api/horas-extra", json={
             "semana_id": self.semana_id,
             "dia": dia,
-            "hora_inicio": "18:00",
-            "hora_fin": "18:00"
+            "hora_inicio": "22:00",
+            "hora_fin": "22:00"
         })
         self.assertEqual(missing_end.status_code, 400)
         self.assertEqual(too_long.status_code, 400)
         self.assertEqual(same_time.status_code, 400)
+
+    def test_overtime_only_pays_the_overlap_with_22_to_06(self):
+        self.login_as_contractor(self.other_owner_id)
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        partial_overlap = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "21:00",
+            "hora_fin": "23:00"
+        })
+        daytime_only = self.client.post("/api/horas-extra", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "hora_inicio": "18:00",
+            "hora_fin": "22:00"
+        })
+        self.assertEqual(partial_overlap.status_code, 200)
+        self.assertEqual(partial_overlap.json["extra_minutos"], 60)
+        self.assertEqual(partial_overlap.json["extra_monto"], 12.5)
+        self.assertEqual(daytime_only.status_code, 400)
+        self.assertIn("22:00 y las 06:00", daytime_only.json["error"])
 
     def test_week_report_shows_overtime_hours_and_amount(self):
         dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
@@ -299,8 +322,8 @@ class ApplicationSecurityTests(unittest.TestCase):
             semana.asistencias.append(application.Asistencia(
                 dia=dia,
                 tipo="ninguno",
-                hora_extra_inicio=time(18, 0),
-                hora_extra_fin=time(22, 0)
+                hora_extra_inicio=time(22, 0),
+                hora_extra_fin=time(2, 0)
             ))
             application.db.session.commit()
         self.login_as_contractor(self.other_owner_id)
@@ -310,7 +333,7 @@ class ApplicationSecurityTests(unittest.TestCase):
         )
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("18:00 - 22:00", html)
+        self.assertIn("22:00 - 02:00", html)
         self.assertIn("4 h 0 min", html)
         self.assertIn("Bs. 50.00", html)
 
@@ -325,8 +348,8 @@ class ApplicationSecurityTests(unittest.TestCase):
             semana.asistencias.append(application.Asistencia(
                 dia=dia,
                 tipo="ninguno",
-                hora_extra_inicio=time(18, 0),
-                hora_extra_fin=time(22, 0)
+                hora_extra_inicio=time(22, 0),
+                hora_extra_fin=time(2, 0)
             ))
             asignacion_id = application.TrabajadorObra.query.filter_by(
                 trabajador_id=self.trabajador_id,
@@ -357,7 +380,7 @@ class ApplicationSecurityTests(unittest.TestCase):
         html = worker_week.get_data(as_text=True)
         self.assertEqual(worker_week.status_code, 200)
         self.assertNotIn(input_id, html)
-        self.assertIn("18:00 - 22:00", html)
+        self.assertIn("22:00 - 02:00", html)
 
     def test_weekly_pay_rate_is_not_changed_by_later_worker_edits(self):
         with self.app.app_context():

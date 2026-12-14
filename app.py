@@ -343,15 +343,33 @@ def decimal_porcentaje(valor):
         raise InvalidOperation('El porcentaje debe ser finito.')
     return porcentaje.quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
-def minutos_horas_extra(asistencia):
-    inicio = asistencia.hora_extra_inicio
-    fin = asistencia.hora_extra_fin
+def duracion_turno_extra(inicio, fin):
     if inicio is None or fin is None:
         return 0
     inicio_minutos = inicio.hour * 60 + inicio.minute
     fin_minutos = fin.hour * 60 + fin.minute
     duracion = fin_minutos - inicio_minutos
-    return duracion if duracion > 0 else duracion + 24 * 60
+    if duracion < 0:
+        duracion += 24 * 60
+    return duracion
+
+def minutos_horas_extra(asistencia):
+    inicio = asistencia.hora_extra_inicio
+    fin = asistencia.hora_extra_fin
+    duracion = duracion_turno_extra(inicio, fin)
+    if duracion == 0 or duracion > 16 * 60:
+        return 0
+    inicio_minutos = inicio.hour * 60 + inicio.minute
+    fin_minutos = inicio_minutos + duracion
+    minutos_pagados = 0
+    for desplazamiento in (-24 * 60, 0, 24 * 60):
+        inicio_noche = 22 * 60 + desplazamiento
+        fin_noche = 30 * 60 + desplazamiento
+        minutos_pagados += max(
+            0,
+            min(fin_minutos, fin_noche) - max(inicio_minutos, inicio_noche)
+        )
+    return minutos_pagados
 
 def pago_horas_extra(asistencia, jornal_dia):
     minutos = minutos_horas_extra(asistencia)
@@ -2321,18 +2339,24 @@ def guardar_horas_extra():
 
     minutos_extra = 0
     if hora_inicio is not None:
-        inicio_minutos = hora_inicio.hour * 60 + hora_inicio.minute
-        fin_minutos = hora_fin.hour * 60 + hora_fin.minute
-        minutos_extra = fin_minutos - inicio_minutos
-        if minutos_extra == 0:
+        duracion_turno = duracion_turno_extra(hora_inicio, hora_fin)
+        if duracion_turno == 0:
             return jsonify({
                 'error': 'La hora de inicio y la hora de fin deben ser distintas.'
             }), 400
-        if minutos_extra < 0:
-            minutos_extra += 24 * 60
-        if minutos_extra > 16 * 60:
+        if duracion_turno > 16 * 60:
             return jsonify({
                 'error': 'El turno de horas extra no puede superar 16 horas.'
+            }), 400
+        asistencia_temporal = Asistencia(
+            dia=dia,
+            hora_extra_inicio=hora_inicio,
+            hora_extra_fin=hora_fin
+        )
+        minutos_extra = minutos_horas_extra(asistencia_temporal)
+        if minutos_extra == 0:
+            return jsonify({
+                'error': 'Las horas extra se pagan solo entre las 22:00 y las 06:00.'
             }), 400
 
     asistencia = Asistencia.query.filter_by(

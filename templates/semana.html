@@ -42,7 +42,7 @@
 
 <h2 style="margin-bottom:15px;">Asistencia de la semana</h2>
 <p style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">
-    Registra las horas extra de cada día; el total se calcula automáticamente.
+    Las horas extra se pagan solo entre las 22:00 y las 06:00.
 </p>
 <div class="card" style="margin-bottom:20px;"
     data-semana-id="{{ semana.id }}"
@@ -335,9 +335,11 @@ function actualizarResumen() {
         ) / 100;
         minutosExtraTotal += minutosExtra;
         montoExtraTotal += montoExtra;
-        document.getElementById(`res-extra-${dia}`).textContent = minutosExtra
-            ? `${Math.floor(minutosExtra / 60)} h ${minutosExtra % 60} min · Bs. ${montoExtra.toFixed(2)}`
-            : 'Sin horas extra';
+        const avisoHorario = validarHorarioExtra(dia);
+        document.getElementById(`res-extra-${dia}`).textContent = avisoHorario
+            || (minutosExtra
+                ? `${Math.floor(minutosExtra / 60)} h ${minutosExtra % 60} min · Bs. ${montoExtra.toFixed(2)}`
+                : 'Sin horas extra');
     });
     const total = (completos * jornalDia) + (medios * jornalDia / 2)
         + (noches * jornalNoche) + montoExtraTotal;
@@ -360,13 +362,46 @@ function calcularMinutosExtra(dia) {
     const inicio = entradaInicio.value;
     const fin = entradaFin.value;
     if (!inicio || !fin) return 0;
+    return minutosNocturnos(inicio, fin);
+}
+
+function minutosNocturnos(inicio, fin) {
     const [horaInicio, minutoInicio] = inicio.split(':').map(Number);
     const [horaFin, minutoFin] = fin.split(':').map(Number);
-    const minutosInicio = horaInicio * 60 + minutoInicio;
-    const minutosFin = horaFin * 60 + minutoFin;
-    const duracion = minutosFin - minutosInicio;
-    if (duracion === 0) return 0;
-    return duracion > 0 ? duracion : duracion + 24 * 60;
+    const inicioMinutos = horaInicio * 60 + minutoInicio;
+    const finMinutos = horaFin * 60 + minutoFin;
+    let duracion = finMinutos - inicioMinutos;
+    if (duracion < 0) duracion += 24 * 60;
+    if (duracion === 0 || duracion > 16 * 60) return 0;
+    const finTurno = inicioMinutos + duracion;
+    return [-24 * 60, 0, 24 * 60].reduce((total, desplazamiento) => {
+        const inicioNoche = 22 * 60 + desplazamiento;
+        const finNoche = 30 * 60 + desplazamiento;
+        return total + Math.max(
+            0,
+            Math.min(finTurno, finNoche) - Math.max(inicioMinutos, inicioNoche)
+        );
+    }, 0);
+}
+
+function validarHorarioExtra(dia) {
+    const entradaInicio = document.getElementById(`extra-inicio-${dia}`);
+    const entradaFin = document.getElementById(`extra-fin-${dia}`);
+    if (!entradaInicio || !entradaFin) return '';
+    const inicio = entradaInicio.value;
+    const fin = entradaFin.value;
+    if (!inicio && !fin) return '';
+    if (!inicio || !fin) return 'Completa Desde y Hasta';
+    const [horaInicio, minutoInicio] = inicio.split(':').map(Number);
+    const [horaFin, minutoFin] = fin.split(':').map(Number);
+    let duracion = horaFin * 60 + minutoFin - (horaInicio * 60 + minutoInicio);
+    if (duracion < 0) duracion += 24 * 60;
+    if (duracion === 0) return 'Desde y Hasta deben ser diferentes';
+    if (duracion > 16 * 60) return 'El turno no puede superar 16 horas';
+    if (minutosNocturnos(inicio, fin) === 0) {
+        return 'Solo cuenta el horario 22:00–06:00';
+    }
+    return '';
 }
 
 function guardarHorasExtra(dia) {
