@@ -4,11 +4,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def normalize_database_uri(uri):
+    if uri.startswith(("postgres://", "postgresql://")):
+        _, _, connection = uri.partition("://")
+        return f"postgresql+psycopg2://{connection}"
+    return uri
+
+
 class Config:
-    uri = os.getenv("DATABASE_URL", "")
-    if uri.startswith("postgres://"):
-        uri = uri.replace("postgres://", "postgresql://", 1)
-    SQLALCHEMY_DATABASE_URI = uri
+    SQLALCHEMY_DATABASE_URI = normalize_database_uri(
+        os.getenv("DATABASE_URL", "")
+    )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SECRET_KEY = os.getenv("SECRET_KEY")
     PRODUCTION = bool(os.getenv("RENDER")) or os.getenv(

@@ -7,6 +7,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-only-secret"
 
 import app as application
+import config as application_config
 
 
 class ApplicationSecurityTests(unittest.TestCase):
@@ -85,6 +86,24 @@ class ApplicationSecurityTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session.clear()
             session["usuario_id"] = user_id
+
+    def test_postgres_urls_use_the_installed_psycopg2_driver(self):
+        self.assertEqual(
+            application_config.normalize_database_uri(
+                "postgres://user:pass@db.example/app"
+            ),
+            "postgresql+psycopg2://user:pass@db.example/app"
+        )
+        self.assertEqual(
+            application_config.normalize_database_uri(
+                "postgresql://user:pass@db.example/app"
+            ),
+            "postgresql+psycopg2://user:pass@db.example/app"
+        )
+        self.assertEqual(
+            application_config.normalize_database_uri("sqlite://"),
+            "sqlite://"
+        )
 
     def test_pwa_manifest_and_install_controls_are_available(self):
         response = self.client.get("/")
