@@ -3,7 +3,9 @@ services:
     name: planilla-obras
     env: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn -w 1 app:app
+    startCommand: gunicorn --workers 1 --threads 100 --bind 0.0.0.0:$PORT app:app
     envVars:
       - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
         sync: false
