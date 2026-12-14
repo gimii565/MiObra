@@ -47,6 +47,7 @@
             {% if item.deuda == 0 %}
             <form method="POST" action="/trabajador/salir-obra/{{ item.to.obra.id }}"
                   onsubmit="return confirm('¿Salirte definitivamente de {{ item.to.obra.nombre }}?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit"
                     style="background:#ffe0e0;color:#c00;border:none;
                            padding:10px 14px;border-radius:24px;cursor:pointer;

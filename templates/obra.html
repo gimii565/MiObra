@@ -4,7 +4,15 @@
 
 <div class="encabezado">
     <h1>{{ obra.nombre }}</h1>
-    <a href="/contratista" class="btn-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <a href="/obra/{{ obra.id }}/reporte/pdf" class="btn-primary">
+            <i class="bi bi-file-earmark-pdf-fill"></i> Descargar reporte de obra (PDF)
+        </a>
+        <a href="/obra/{{ obra.id }}/reporte" class="btn-secondary">
+            Vista previa
+        </a>
+        <a href="/contratista" class="btn-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
+    </div>
 </div>
 
 <div class="card" style="margin-bottom:20px;">
@@ -25,15 +33,15 @@
         <div style="display:flex;gap:8px;text-align:center;">
             <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
                 <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Presupuesto</p>
-                <strong>Bs. {{ obra.presupuesto_total }}</strong>
+                <strong>Bs. {{ bs(obra.presupuesto_total) }}</strong>
             </div>
             <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
                 <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Retirado</p>
-                <strong>Bs. {{ total_retiros }}</strong>
+                <strong>Bs. {{ bs(total_retiros) }}</strong>
             </div>
             <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
                 <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Disponible</p>
-                <strong style="color:var(--primary);">Bs. {{ saldo_disponible }}</strong>
+                <strong style="color:var(--primary);">Bs. {{ bs(saldo_disponible) }}</strong>
             </div>
         </div>
     </div>
@@ -47,6 +55,7 @@
 <div class="card" style="margin-bottom:20px;border-left:4px solid #e65100;">
     <h3 style="color:#e65100;margin-bottom:12px;"><i class="bi bi-cash-coin"></i> Registrar Retiro</h3>
     <form method="POST" action="/obra/{{ obra.id }}/retiro">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
             <div class="campo" style="flex:1;min-width:120px;">
                 <label>Monto (Bs.)</label>
@@ -148,6 +157,7 @@
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
             {% if tipo_notif == 'salida_con_deuda' %}
             <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="accion" value="archivar">
                 <button type="submit"
                     style="background:#fff3cd;color:#7a5500;border:none;
@@ -158,6 +168,7 @@
             </form>
             {% else %}
             <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="accion" value="archivar">
                 <button type="submit"
                     style="background:#d4edda;color:#155724;border:none;
@@ -167,6 +178,7 @@
                 </button>
             </form>
             <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="accion" value="eliminar">
                 <button type="submit"
                     style="background:#ffe0e0;color:#c00;border:none;
@@ -214,11 +226,18 @@
 
             <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
                 <a href="/trabajador/{{ t.id }}/semana?obra_id={{ obra.id }}&semana_offset={{ semana_offset | int }}" class="btn-primary">Ver semana</a>
-                <a href="/trabajador/{{ t.id }}/editar" class="btn-secondary"><i class="bi bi-pencil-fill"></i> Editar</a>
+                <a href="/trabajador/{{ t.id }}/editar?obra_id={{ obra.id }}" class="btn-secondary"><i class="bi bi-pencil-fill"></i> Editar</a>
+                <form method="POST" action="/obra/{{ obra.id }}/trabajador/{{ t.id }}/codigo/nuevo">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn-secondary" title="El código anterior dejará de funcionar">
+                        <i class="bi bi-key-fill"></i> Generar código
+                    </button>
+                </form>
 
                 {% if r.deuda_total > 0 %}
                 <form method="POST" action="/trabajador/{{ t.id }}/archivar"
                       onsubmit="return confirm('{{ t.nombre }} tiene deuda de Bs. {{ r.deuda_total }}. ¿Archivar igualmente?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="obra_id" value="{{ obra.id }}">
                     <button type="submit"
                             style="background:#fff3cd;color:#7a5500;border:none;
@@ -230,6 +249,7 @@
                 {% else %}
                 <form method="POST" action="/trabajador/{{ t.id }}/eliminar"
                       onsubmit="return confirm('¿Quitar a {{ t.nombre }} de esta obra?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="obra_id" value="{{ obra.id }}">
                     <button type="submit"
                             style="background:#ffe0e0;color:#c00;border:none;

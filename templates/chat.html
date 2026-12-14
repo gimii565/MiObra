@@ -32,6 +32,7 @@
         <button onclick="toggleMenuChat()" style="background:none;border:none;cursor:pointer;font-size:24px;padding:8px;color:var(--text);"><i class="bi bi-three-dots-vertical"></i></button>
         <div id="menu-chat" style="display:none;position:absolute;right:0;top:44px;background:var(--surface);border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.2);min-width:180px;z-index:999;overflow:hidden;border:1px solid var(--border);">
             <form method="POST" action="/chat/borrar" onsubmit="return confirm('¿Borrar todo el chat?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="rem_tipo"  value="{{ yo_tipo }}">
                 <input type="hidden" name="rem_id"    value="{{ yo_id }}">
                 <input type="hidden" name="dest_tipo" value="{{ otro_tipo }}">
@@ -72,9 +73,9 @@
 </div>
 
 <script>
-const yo_tipo   = "{{ yo_tipo }}";
+const yo_tipo   = {{ yo_tipo|tojson }};
 const yo_id     = {{ yo_id }};
-const dest_tipo = "{{ otro_tipo }}";
+const dest_tipo = {{ otro_tipo|tojson }};
 const dest_id   = {{ otro.id }};
 let ultimo_id   = {{ mensajes[-1].id if mensajes else 0 }};
 
@@ -83,15 +84,25 @@ function agregarMensaje(m) {
     const wrap = document.createElement('div');
     wrap.id = 'msg-' + m.id;
     wrap.style.cssText = `display:flex;justify-content:${esMio?'flex-end':'flex-start'};margin-bottom:10px;align-items:flex-end;gap:6px;`;
-    const btnElim = esMio ? `<button onclick="eliminarMensaje(${m.id})" style="background:none;border:none;cursor:pointer;font-size:14px;opacity:0.4;padding:4px;flex-shrink:0;color:var(--text);"><i class="bi bi-trash-fill"></i></button>` : '';
-    wrap.innerHTML = `${btnElim}
-        <div style="max-width:72%;padding:10px 14px;border-radius:16px;
-                    background:${esMio?'var(--primary)':'var(--surface)'};
-                    color:${esMio?'#1a1a1a':'var(--text)'};
-                    box-shadow:0 1px 4px rgba(0,0,0,0.1);">
-            <p style="margin:0;font-size:14px;word-break:break-word;">${m.contenido}</p>
-            <p style="margin:4px 0 0;font-size:11px;opacity:0.6;text-align:right;">${m.fecha}</p>
-        </div>`;
+    if (esMio) {
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.textContent = '×';
+        boton.title = 'Eliminar';
+        boton.style.cssText = 'background:none;border:none;cursor:pointer;font-size:20px;opacity:0.5;padding:4px;flex-shrink:0;color:var(--text);';
+        boton.addEventListener('click', () => eliminarMensaje(m.id));
+        wrap.appendChild(boton);
+    }
+    const burbuja = document.createElement('div');
+    burbuja.style.cssText = `max-width:72%;padding:10px 14px;border-radius:16px;background:${esMio?'var(--primary)':'var(--surface)'};color:${esMio?'#1a1a1a':'var(--text)'};box-shadow:0 1px 4px rgba(0,0,0,0.1);`;
+    const texto = document.createElement('p');
+    texto.style.cssText = 'margin:0;font-size:14px;word-break:break-word;';
+    texto.textContent = m.contenido;
+    const hora = document.createElement('p');
+    hora.style.cssText = 'margin:4px 0 0;font-size:11px;opacity:0.6;text-align:right;';
+    hora.textContent = m.fecha;
+    burbuja.append(texto, hora);
+    wrap.appendChild(burbuja);
     document.getElementById('mensajes-nuevos').appendChild(wrap);
     scrollAbajo();
     ultimo_id = m.id;
@@ -104,7 +115,10 @@ function enviar() {
     input.value = '';
     fetch('/api/enviar_mensaje', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+        },
         body: JSON.stringify({
             contenido: texto,
             remitente_tipo: yo_tipo,
@@ -121,7 +135,10 @@ function enviar() {
 
 function eliminarMensaje(id) {
     if (!confirm('¿Eliminar este mensaje?')) return;
-    fetch(`/mensaje/eliminar/${id}`, { method: 'POST' })
+    fetch(`/mensaje/eliminar/${id}`, {
+        method: 'POST',
+        headers: {'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content}
+    })
     .then(r => r.json())
     .then(data => {
         if (data.ok) {

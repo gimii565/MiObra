@@ -11,6 +11,7 @@
 <div class="card" style="margin-bottom:20px;">
     <h3 style="margin-bottom:12px;color:#1a73e8;">Subir nueva foto</h3>
     <form method="POST" action="/obra/{{ obra.id }}/fotos/subir" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="campo">
             <label>Foto (cámara o galería)</label>
             <input type="file" name="foto" accept="image/*"
@@ -38,6 +39,7 @@
             <p style="font-size:12px;color:#aaa;">{{ foto.fecha.strftime('%d/%m/%Y') }}</p>
             <form method="POST" action="/obra/{{ obra.id }}/fotos/eliminar/{{ foto.id }}"
                   onsubmit="return confirm('¿Eliminar esta foto?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" style="background:none;border:none;color:red;cursor:pointer;font-size:13px;">
                     <i class="bi bi-trash-fill"></i> Eliminar
                 </button>

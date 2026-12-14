@@ -1,12 +1,10 @@
 flask
+Flask-WTF
 flask-socketio
 flask-sqlalchemy
 werkzeug
-gunicorn
 psycopg2-binary
 python-dotenv
-gunicorn
-eventlet
 weasyprint
-supabase
 cloudinary
+gunicorn

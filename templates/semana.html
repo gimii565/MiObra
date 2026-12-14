@@ -19,19 +19,33 @@
 
 <div class="card" style="margin-bottom: 20px;">
     <p>Rol: <strong>{{ trabajador.rol }}</strong></p>
-    <p>Jornal día: <strong>Bs. {{ trabajador.jornal_dia }}</strong></p>
-    <p>Jornal noche: <strong>Bs. {{ trabajador.jornal_noche }}</strong></p>
+    <p>Jornal día: <strong>Bs. {{ semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia }}</strong></p>
+    <p>Jornal noche: <strong>Bs. {{ semana.jornal_noche if semana.jornal_noche is not none else trabajador.jornal_noche }}</strong></p>
     <p>Semana del: <strong>{{ semana.fecha_inicio }}</strong></p>
     <p>Saldo anterior: <strong>Bs. {{ semana.saldo_anterior }}</strong></p>
     <h2 style="margin-top:10px;">Saldo esta semana: <span id="saldo-total" style="color:var(--primary);">Bs. {{ saldo_semana }}</span></h2>
+    {% if es_contratista and es_semana_actual %}
+    <form method="POST" action="/semana/{{ semana.id }}/bonificacion" style="margin-top:16px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="campo">
+            <label>Bonificación sobre el saldo disponible (%)</label>
+            <input type="number" name="porcentaje" min="0" max="1000" step="0.1"
+                   value="{{ semana.porcentaje_bono if semana.porcentaje_bono is not none else 0 }}" required>
+        </div>
+        <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+            Se suma el porcentaje elegido al saldo anterior más lo ganado esta semana, descontando los pagos.
+        </p>
+        <button type="submit" class="btn-primary">Guardar bonificación</button>
+    </form>
+    {% endif %}
 </div>
 
 <h2 style="margin-bottom:15px;">Asistencia de la semana</h2>
 <div class="card" style="margin-bottom:20px;"
     data-semana-id="{{ semana.id }}"
-    data-jornal-dia="{{ trabajador.jornal_dia }}"
-    data-jornal-noche="{{ trabajador.jornal_noche }}"
-    data-solo-lectura="{{ 'true' if not es_semana_actual else 'false' }}">
+    data-jornal-dia="{{ semana.jornal_dia if semana.jornal_dia is not none else trabajador.jornal_dia }}"
+    data-jornal-noche="{{ semana.jornal_noche if semana.jornal_noche is not none else trabajador.jornal_noche }}"
+    data-solo-lectura="{{ 'true' if not puede_editar_asistencia else 'false' }}">
     <table style="width:100%;border-collapse:collapse;">
         <thead>
             <tr style="background:var(--bg);">
@@ -99,8 +113,9 @@
 </div>
 
 <div class="card" style="margin-bottom:20px;">
-    {% if es_semana_actual %}
+    {% if es_contratista and es_semana_actual %}
     <form method="POST" action="/semana/{{ semana.id }}/pago">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
             <div class="campo" style="flex:1;min-width:120px;">
                 <label>Monto (Bs.)</label>
@@ -207,7 +222,10 @@ function marcar(dia, tipo) {
 
     fetch('/api/asistencia', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+        },
         body: JSON.stringify({ semana_id: semanaId, dia: dia, tipo: nuevo })
     })
     .then(res => res.json())

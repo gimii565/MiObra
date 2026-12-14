@@ -29,6 +29,7 @@
         <div style="display:flex;gap:10px;">
             <a href="/solicitud/{{ s.id }}/revisar" class="btn-primary" style="background:#28a745;"><i class="bi bi-check-circle-fill"></i> Ver y decidir</a>
             <form method="POST" action="/solicitud/{{ s.id }}/responder" style="margin:0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="accion" value="rechazar">
                 <button type="submit" style="background:#ffe0e0;color:#c00;border:none;
                    padding:10px 16px;border-radius:24px;cursor:pointer;
@@ -63,13 +64,16 @@
                 <a href="/mi-semana/{{ t.id }}?obra_id={{ obra.id }}" class="btn-primary">
                     <i class="bi bi-calendar3"></i> Ver mi semana
                 </a>
-                <a href="/trabajador/salir-obra/{{ obra.id }}"
-                   onclick="return confirm('¿Seguro que quieres salirte de esta obra?')"
-                   style="display:inline-block;padding:10px 16px;border-radius:6px;
-                          text-decoration:none;background:#ffe0e0;color:#c00;
-                          font-size:14px;font-weight:bold;">
-                    <i class="bi bi-box-arrow-right"></i> Salirme
-                </a>
+                <form method="POST" action="/trabajador/salir-obra/{{ obra.id }}"
+                      onsubmit="return confirm('¿Seguro que quieres salirte de esta obra?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit"
+                        style="display:inline-block;padding:10px 16px;border-radius:6px;
+                               background:#ffe0e0;color:#c00;border:0;cursor:pointer;
+                               font-size:14px;font-weight:bold;">
+                        <i class="bi bi-box-arrow-right"></i> Salirme
+                    </button>
+                </form>
             </div>
         </div>
         {% endfor %}

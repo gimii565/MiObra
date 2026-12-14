@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+
+{% block contenido %}
+
+<div style="max-width:400px;margin:60px auto;">
+    <div class="card">
+        <h2 style="text-align:center;margin-bottom:24px;color:var(--primary);"><i class="bi bi-key"></i> Nueva contraseña</h2>
+
+        {% if error %}
+        <div style="background:#ffe0e0;border:1px solid #ff6b6b;border-radius:8px;
+                    padding:10px;margin-bottom:16px;color:#c00;font-size:14px;">
+            <i class="bi bi-x-circle-fill"></i> {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="POST" action="/nueva-contrasena">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="campo">
+                <label>Nueva contraseña</label>
+                <div style="position:relative;">
+                    <input type="password" name="password" id="pass-nueva" placeholder="••••••••" required style="width:100%;padding-right:40px;">
+                    <i class="bi bi-eye" onclick="togglePassword('pass-nueva', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                </div>
+            </div>
+            <div class="campo">
+                <label>Confirmar contraseña</label>
+                <div style="position:relative;">
+                    <input type="password" name="confirmar" id="pass-confirmar" placeholder="••••••••" required style="width:100%;padding-right:40px;">
+                    <i class="bi bi-eye" onclick="togglePassword('pass-confirmar', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                </div>
+            </div>
+            <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
+                Cambiar contraseña
+            </button>
+        </form>
+    </div>
+</div>
+
+{% endblock %}

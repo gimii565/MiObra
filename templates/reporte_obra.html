@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reporte general - {{ obra.nombre }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 18px; background: #eef2f7; color: #172033; font: 12px Arial, sans-serif; }
+        .acciones { display: flex; gap: 10px; margin: 0 auto 16px; max-width: 1200px; }
+        .btn { display: inline-block; border: 0; border-radius: 7px; padding: 10px 15px; text-decoration: none; font-weight: 700; cursor: pointer; }
+        .btn-primary { background: #174ea6; color: #fff; }
+        .btn-secondary { background: #e4eaf3; color: #172033; }
+        .pagina { max-width: 1200px; margin: auto; padding: 28px; background: #fff; }
+        header { display: flex; justify-content: space-between; gap: 20px; border-bottom: 3px solid #174ea6; padding-bottom: 16px; }
+        h1 { margin: 0 0 7px; color: #174ea6; font-size: 24px; }
+        h2 { margin: 24px 0 10px; color: #174ea6; font-size: 16px; }
+        .muted { color: #667085; }
+        .resumen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0; }
+        .dato { padding: 13px; border: 1px solid #dfe5ef; border-radius: 8px; background: #f7f9fc; }
+        .dato span { display: block; color: #667085; font-size: 10px; text-transform: uppercase; }
+        .dato strong { display: block; margin-top: 5px; font-size: 17px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+        thead { display: table-header-group; }
+        th { padding: 8px 6px; background: #174ea6; color: #fff; text-align: left; font-size: 9px; }
+        td { padding: 7px 6px; border-bottom: 1px solid #e6eaf0; vertical-align: top; }
+        tr { page-break-inside: avoid; }
+        .numero { text-align: right; white-space: nowrap; }
+        .total td { border-top: 2px solid #174ea6; background: #eef4ff; font-weight: 700; }
+        .nota { margin: 7px 0 14px; color: #667085; font-size: 10px; }
+        .footer { margin-top: 20px; border-top: 1px solid #dfe5ef; padding-top: 10px; color: #667085; font-size: 9px; }
+        @media print {
+            body { padding: 0; background: #fff; }
+            .acciones { display: none; }
+            .pagina { max-width: none; padding: 8px; }
+            th, .dato, .total td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+            @page { size: A4 landscape; margin: 0.8cm; }
+        }
+    </style>
+</head>
+<body>
+    {% if not modo_pdf %}
+    <div class="acciones">
+        <a class="btn btn-secondary" href="/obra/{{ obra.id }}">Volver a la obra</a>
+        <a class="btn btn-primary" href="/obra/{{ obra.id }}/reporte/pdf">
+            Descargar reporte PDF
+        </a>
+        <button class="btn btn-secondary" onclick="window.print()">Imprimir</button>
+    </div>
+    {% endif %}
+
+    <main class="pagina">
+        <header>
+            <div>
+                <h1>Reporte general de obra</h1>
+                <strong>{{ obra.nombre }}</strong>
+                {% if obra.descripcion %}<div class="muted" style="margin-top:5px;">{{ obra.descripcion }}</div>{% endif %}
+            </div>
+            <div class="muted" style="text-align:right;">
+                Contratista: {{ contratista.nombre_completo or contratista.usuario }}<br>
+                Inicio de obra:
+                {% if obra.fecha_inicio %}{{ obra.fecha_inicio.strftime('%d/%m/%Y') }}{% else %}No registrado{% endif %}<br>
+                Generado: {{ fecha_hoy }}
+            </div>
+        </header>
+
+        <section class="resumen">
+            <div class="dato"><span>Presupuesto total</span><strong>Bs. {{ "%.2f"|format(totales.presupuesto) }}</strong></div>
+            <div class="dato"><span>Total retirado</span><strong>Bs. {{ "%.2f"|format(totales.retiros) }}</strong></div>
+            <div class="dato"><span>Disponible según retiros</span><strong>Bs. {{ "%.2f"|format(totales.disponible) }}</strong></div>
+            <div class="dato">
+                <span>Trabajadores incluidos</span>
+                <strong>{{ totales.trabajadores }}</strong>
+                <small class="muted">{{ totales.semanas }} semanas de planilla</small>
+            </div>
+            <div class="dato"><span>Jornales registrados</span><strong>Bs. {{ "%.2f"|format(totales.jornales) }}</strong></div>
+            <div class="dato"><span>Pagos de planilla</span><strong>Bs. {{ "%.2f"|format(totales.pagos) }}</strong></div>
+            <div class="dato"><span>Bonificaciones</span><strong>Bs. {{ "%.2f"|format(totales.bonificacion) }}</strong></div>
+            <div class="dato"><span>Saldo pendiente actual</span><strong>Bs. {{ "%.2f"|format(totales.saldo_pendiente) }}</strong></div>
+        </section>
+
+        <h2>Personal de la obra</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Trabajador</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Fecha de ingreso</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in personal %}
+                <tr>
+                    <td>{{ item.trabajador.nombre }} {{ item.trabajador.apellido or '' }}</td>
+                    <td>{{ item.rol|capitalize }}</td>
+                    <td>{{ item.estado|capitalize }}</td>
+                    <td>{% if item.fecha_ingreso %}{{ item.fecha_ingreso.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="muted">No hay trabajadores asociados a esta obra.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h2>Retiros de dinero</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Detalle / nota</th>
+                    <th class="numero">Monto retirado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for retiro in retiros %}
+                <tr>
+                    <td>{% if retiro.fecha %}{{ retiro.fecha.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+                    <td>{{ retiro.nota or 'Sin detalle' }}</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(retiro.monto) }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="3" class="muted">No hay retiros registrados.</td></tr>
+                {% endfor %}
+                <tr class="total">
+                    <td colspan="2">Total retirado</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(totales.retiros) }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>Planillas semanales de todos los trabajadores</h2>
+        <p class="nota">Se muestran todas las semanas registradas para esta obra, ordenadas por fecha. El saldo pendiente del resumen usa solo la última semana de cada trabajador para no contar varias veces los saldos arrastrados.</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Trabajador</th>
+                    <th>Rol</th>
+                    <th>Semana</th>
+                    <th>Asistencia L-M-X-J-V-S</th>
+                    <th class="numero">Saldo anterior</th>
+                    <th class="numero">Jornales</th>
+                    <th class="numero">Pagos</th>
+                    <th class="numero">Bono (%)</th>
+                    <th class="numero">Bonificación</th>
+                    <th class="numero">Saldo final</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fila in filas %}
+                <tr>
+                    <td>{{ fila.trabajador.nombre }} {{ fila.trabajador.apellido or '' }}</td>
+                    <td>{{ fila.rol|capitalize }}</td>
+                    <td>{{ fila.lunes.strftime('%d/%m/%Y') }} — {{ fila.sabado.strftime('%d/%m/%Y') }}</td>
+                    <td>{{ fila.asistencias }}</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(fila.saldo_anterior) }}</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(fila.jornales) }}</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(fila.pagos) }}</td>
+                    <td class="numero">{{ "%.1f"|format(fila.porcentaje_bono) }}%</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(fila.bonificacion) }}</td>
+                    <td class="numero"><strong>Bs. {{ "%.2f"|format(fila.saldo) }}</strong></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="10" class="muted">Todavía no hay semanas de planilla registradas.</td></tr>
+                {% endfor %}
+                {% if filas %}
+                <tr class="total">
+                    <td colspan="5">Totales de todos los periodos</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(totales.jornales) }}</td>
+                    <td class="numero">Bs. {{ "%.2f"|format(totales.pagos) }}</td>
+                    <td></td>
+                    <td class="numero">Bs. {{ "%.2f"|format(totales.bonificacion) }}</td>
+                    <td></td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+
+        <p class="footer">Reporte interno generado desde MiObra. El disponible de presupuesto se calcula restando los retiros registrados al presupuesto total; los pagos de planilla se presentan aparte para evitar duplicar gastos.</p>
+    </main>
+</body>
+</html>

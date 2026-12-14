@@ -3,11 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#1e3a5f">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="MiObra">
-    <link rel="manifest" href="/static/manifest.json">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-192.png') }}">
     <title>MiObra</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -28,7 +31,12 @@
             <a href="/perfil" class="nav-link-desktop"><i class="bi bi-person-fill"></i> Perfil</a>
             <button onclick="setTema('claro')" id="btn-claro-d" class="nav-btn-tema"><i class="bi bi-sun-fill"></i></button>
             <button onclick="setTema('oscuro')" id="btn-oscuro-d" class="nav-btn-tema"><i class="bi bi-moon-stars-fill"></i></button>
-            <a href="/logout" class="nav-link-desktop" style="color:#e65100;"><i class="bi bi-box-arrow-right"></i> Salir</a>
+            <form method="POST" action="/logout" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="nav-link-desktop" style="background:none;border:0;color:#e65100;cursor:pointer;">
+                    <i class="bi bi-box-arrow-right"></i> Salir
+                </button>
+            </form>
             {% elif session.get('trabajador_id') %}
             <a href="/trabajador/inicio" class="nav-link-desktop"><i class="bi bi-house-door-fill"></i> Inicio</a>
             <a href="/mi-semana/{{ session.get('trabajador_id') }}" class="nav-link-desktop"><i class="bi bi-calendar3"></i> Semana</a>
@@ -36,10 +44,18 @@
             <a href="/trabajador/perfil" class="nav-link-desktop">👤 Perfil</a>
             <button onclick="setTema('claro')" id="btn-claro-d" class="nav-btn-tema"><i class="bi bi-sun-fill"></i></button>
             <button onclick="setTema('oscuro')" id="btn-oscuro-d" class="nav-btn-tema"><i class="bi bi-moon-stars-fill"></i></button>
-            <a href="/trabajador/logout" class="nav-link-desktop" style="color:#e65100;"><i class="bi bi-box-arrow-right"></i> Salir</a>
+            <form method="POST" action="/trabajador/logout" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="nav-link-desktop" style="background:none;border:0;color:#e65100;cursor:pointer;">
+                    <i class="bi bi-box-arrow-right"></i> Salir
+                </button>
+            </form>
             {% endif %}
         </div>
     </nav>
+    <button id="pwa-install-button" class="pwa-install-button" type="button" hidden>
+        <i class="bi bi-download"></i> Instalar MiObra
+    </button>
 
     <div class="contenedor">
         {% block contenido %}{% endblock %}
@@ -113,17 +129,25 @@
             </div>
             <hr style="border:none;border-top:1px solid var(--border);margin:4px 0;">
             {% if session.get('usuario_id') %}
-            <a href="/logout"
-               style="display:flex;align-items:center;gap:10px;padding:14px 16px;
-                      text-decoration:none;color:#e65100;font-size:15px;font-weight:700;">
-                <i class="bi bi-box-arrow-right"></i> Cerrar sesión
-            </a>
+            <form method="POST" action="/logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit"
+                    style="display:flex;align-items:center;gap:10px;padding:14px 16px;
+                           text-align:left;width:100%;background:none;border:0;cursor:pointer;
+                           color:#e65100;font-size:15px;font-weight:700;">
+                    <i class="bi bi-box-arrow-right"></i> Cerrar sesión
+                </button>
+            </form>
             {% elif session.get('trabajador_id') %}
-            <a href="/trabajador/logout"
-               style="display:flex;align-items:center;gap:10px;padding:14px 16px;
-                      text-decoration:none;color:#e65100;font-size:15px;font-weight:700;">
-                <i class="bi bi-box-arrow-right"></i> Cerrar sesión
-            </a>
+            <form method="POST" action="/trabajador/logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit"
+                    style="display:flex;align-items:center;gap:10px;padding:14px 16px;
+                           text-align:left;width:100%;background:none;border:0;cursor:pointer;
+                           color:#e65100;font-size:15px;font-weight:700;">
+                    <i class="bi bi-box-arrow-right"></i> Cerrar sesión
+                </button>
+            </form>
             {% endif %}
         </div>
     </div>
@@ -134,8 +158,49 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/static/sw.js');
+            navigator.serviceWorker.register('/static/sw.js').catch(error => {
+                console.error('No se pudo registrar el service worker de MiObra.', error);
+            });
         }
+
+        const installButton = document.getElementById('pwa-install-button');
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+            || navigator.standalone === true;
+        const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        let installPrompt = null;
+
+        if (installButton && isIos && !isStandalone) {
+            installButton.hidden = false;
+            installButton.dataset.installMode = 'ios';
+        }
+
+        window.addEventListener('beforeinstallprompt', event => {
+            event.preventDefault();
+            installPrompt = event;
+            if (installButton) {
+                installButton.hidden = false;
+                installButton.dataset.installMode = 'prompt';
+            }
+        });
+
+        installButton?.addEventListener('click', async () => {
+            if (installPrompt) {
+                installPrompt.prompt();
+                await installPrompt.userChoice;
+                installPrompt = null;
+                installButton.hidden = true;
+            } else if (installButton.dataset.installMode === 'ios') {
+                window.alert(
+                    'Para instalar MiObra en tu iPhone o iPad, toca Compartir y elige "Agregar a pantalla de inicio".'
+                );
+            }
+        });
+
+        window.addEventListener('appinstalled', () => {
+            installPrompt = null;
+            if (installButton) installButton.hidden = true;
+        });
 
         const temaGuardado = localStorage.getItem('tema') || 'claro';
         aplicarTema(temaGuardado);
@@ -178,6 +243,19 @@
                 item.style.color = 'var(--primary)';
             }
         });
+
+        function togglePassword(id, icono) {
+            const campo = document.getElementById(id);
+            if (campo.type === 'password') {
+                campo.type = 'text';
+                icono.classList.remove('bi-eye');
+                icono.classList.add('bi-eye-slash');
+            } else {
+                campo.type = 'password';
+                icono.classList.remove('bi-eye-slash');
+                icono.classList.add('bi-eye');
+            }
+        }
     </script>
 
 </body>

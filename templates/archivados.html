@@ -36,6 +36,7 @@
                     <i class="bi bi-clipboard-check-fill"></i> Ver historial
                 </a>
                 <form method="POST" action="/trabajador/{{ t.id }}/desarchivar">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="obra_id" value="{{ obra.id }}">
                     <button type="submit"
                             style="background:#d4edda;color:#155724;border:none;

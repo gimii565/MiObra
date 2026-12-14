@@ -70,6 +70,7 @@
             <form method="POST" action="/perfil/eliminar-foto"
                   onsubmit="return confirm('¿Eliminar foto de perfil?')"
                   style="margin-top:6px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit"
                         style="background:none;border:none;color:#dc3545;
                                font-size:13px;cursor:pointer;">
@@ -80,6 +81,7 @@
         </div>
 
         <form method="POST" action="/perfil" enctype="multipart/form-data" id="form-perfil">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <!-- Input foto va dentro del form para que se envíe -->
             <script>
@@ -111,18 +113,27 @@
                 </p>
                 <div class="campo">
                     <label>Contraseña actual</label>
-                    <input type="password" name="password_actual"
-                           placeholder="Ingresa tu contraseña actual">
+                    <div style="position:relative;">
+                        <input type="password" name="password_actual" id="pass-perfil-actual"
+                               placeholder="Ingresa tu contraseña actual" style="width:100%;padding-right:40px;">
+                        <i class="bi bi-eye" onclick="togglePassword('pass-perfil-actual', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                    </div>
                 </div>
                 <div class="campo">
                     <label>Nueva contraseña</label>
-                    <input type="password" name="nueva_password"
-                           placeholder="Mínimo 4 caracteres">
+                    <div style="position:relative;">
+                        <input type="password" name="nueva_password" id="pass-perfil-nueva"
+                               placeholder="Mínimo 8 caracteres" minlength="8" style="width:100%;padding-right:40px;">
+                        <i class="bi bi-eye" onclick="togglePassword('pass-perfil-nueva', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                    </div>
                 </div>
                 <div class="campo">
                     <label>Confirmar nueva contraseña</label>
-                    <input type="password" name="confirmar_password"
-                           placeholder="Repite la nueva contraseña">
+                    <div style="position:relative;">
+                        <input type="password" name="confirmar_password" id="pass-perfil-confirmar"
+                               placeholder="Repite la nueva contraseña" style="width:100%;padding-right:40px;">
+                        <i class="bi bi-eye" onclick="togglePassword('pass-perfil-confirmar', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                    </div>
                 </div>
             </div>
 

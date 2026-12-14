@@ -34,6 +34,7 @@
     </div>
 
     <form method="POST" action="/solicitud/{{ solicitud.id }}/responder">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="accion" value="aceptar">
 
         <p style="font-weight:bold;margin-bottom:10px;">¿Qué deseas hacer con tu obra actual?</p>
@@ -61,6 +62,7 @@
     {% else %}
 
     <form method="POST" action="/solicitud/{{ solicitud.id }}/responder">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="accion" value="aceptar">
         <div style="display:flex;gap:10px;margin-top:8px;">
             <button type="submit" class="btn-primary" style="background:#28a745;">

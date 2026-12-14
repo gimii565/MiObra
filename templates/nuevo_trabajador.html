@@ -8,6 +8,51 @@
 </div>
 
 <div class="card" style="max-width:500px;">
+    {% if error %}
+    <div style="background:#ffe0e0;border:1px solid #ff6b6b;border-radius:10px;padding:10px;margin-bottom:16px;color:#c00;">
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <h3 style="margin-bottom:16px;color:var(--primary);"><i class="bi bi-person-plus-fill"></i> Crear trabajador y código de obra</h3>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px;">
+        No se crea una cuenta pública. Al guardar, se genera un código único para esta obra; compártelo directamente con el trabajador.
+    </p>
+    <form method="POST" action="/obra/{{ obra.id }}/trabajador/nuevo">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="campo">
+            <label>Nombre</label>
+            <input type="text" name="nombre" required maxlength="100">
+        </div>
+        <div class="campo">
+            <label>Apellido</label>
+            <input type="text" name="apellido" maxlength="100">
+        </div>
+        <div class="campo">
+            <label>Teléfono (opcional)</label>
+            <input type="tel" name="telefono">
+        </div>
+        <div class="campo">
+            <label>Rol</label>
+            <select name="rol">
+                <option value="maestro">Maestro Albañil</option>
+                <option value="ayuco">Ayuco</option>
+            </select>
+        </div>
+        <div class="campo">
+            <label>Jornal de día (Bs.)</label>
+            <input type="number" name="jornal_dia" min="0" step="0.01" required>
+        </div>
+        <div class="campo">
+            <label>Jornal de noche (Bs.)</label>
+            <input type="number" name="jornal_noche" min="0" step="0.01">
+        </div>
+        <button type="submit" class="btn-primary" style="width:100%;margin-bottom:28px;">
+            Crear trabajador y generar código
+        </button>
+    </form>
+
+    <hr style="border-color:var(--border);margin-bottom:22px;">
     <h3 style="margin-bottom:16px;color:var(--primary);"><i class="bi bi-search"></i> Buscar trabajador registrado</h3>
 
     <div class="campo">
@@ -24,6 +69,7 @@
             <p style="font-size:13px;color:var(--text-muted);" id="tel-seleccionado"></p>
         </div>
         <form method="POST" action="/obra/{{ obra.id }}/invitar">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="trabajador_id" id="trabajador_id_input">
             <div class="campo">
                 <label>Rol</label>
@@ -34,7 +80,11 @@
             </div>
             <div class="campo">
                 <label>Sueldo por día (Bs.)</label>
-                <input type="number" name="jornal_dia" placeholder="Ej: 120" step="0.01" required>
+                <input type="number" name="jornal_dia" placeholder="Ej: 120" min="0" step="0.01" required>
+            </div>
+            <div class="campo">
+                <label>Sueldo por noche (Bs.)</label>
+                <input type="number" name="jornal_noche" placeholder="Opcional" min="0" step="0.01">
             </div>
             <button type="submit" class="btn-primary" style="width:100%;">
                 <i class="bi bi-envelope-fill"></i> Enviar invitación
@@ -61,24 +111,28 @@ function buscar(q) {
                 div.innerHTML = '<p style="color:#888;font-size:14px;">No se encontraron trabajadores.</p>';
                 return;
             }
-            div.innerHTML = lista.map(t => `
-                <div onclick="seleccionar(${t.id}, '${t.nombre} ${t.apellido}', '${t.telefono}')"
-                     style="padding:12px;border:1px solid var(--border);border-radius:8px;
-                            margin-bottom:6px;cursor:pointer;background:var(--bg);"
-                     onmouseover="this.style.background='#fff8e1'"
-                     onmouseout="this.style.background=''">
-                    <strong>${t.nombre} ${t.apellido}</strong>
-                    <span style="color:#888;font-size:13px;margin-left:8px;"><i class="bi bi-telephone-fill"></i> ${t.telefono}</span>
-                </div>
-            `).join('');
+            div.replaceChildren();
+            lista.forEach(t => {
+                const nombre = `${t.nombre} ${t.apellido}`.trim();
+                const fila = document.createElement('div');
+                fila.style.cssText = 'padding:12px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;cursor:pointer;background:var(--bg);';
+                fila.addEventListener('click', () => seleccionar(t.id, nombre, t.telefono));
+                const nombreElemento = document.createElement('strong');
+                nombreElemento.textContent = nombre;
+                const telefono = document.createElement('span');
+                telefono.style.cssText = 'color:#888;font-size:13px;margin-left:8px;';
+                telefono.textContent = t.telefono || '';
+                fila.append(nombreElemento, telefono);
+                div.appendChild(fila);
+            });
         });
     }, 300);
 }
 
 function seleccionar(id, nombre, tel) {
     document.getElementById('trabajador_id_input').value = id;
-    document.getElementById('nombre-seleccionado').innerHTML = '<i class="bi bi-person-fill"></i> ' + nombre;
-    document.getElementById('tel-seleccionado').innerHTML = '<i class="bi bi-telephone-fill"></i> ' + tel;
+    document.getElementById('nombre-seleccionado').textContent = nombre;
+    document.getElementById('tel-seleccionado').textContent = tel || '';
     document.getElementById('formulario-invitar').style.display = 'block';
     document.getElementById('resultados').innerHTML = '';
     document.getElementById('buscador').value = nombre;

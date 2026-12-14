@@ -354,3 +354,34 @@ nav a {
 .nav-btn-tema:hover {
     background: rgba(255,255,255,0.2);
 }
+
+.pwa-install-button {
+    position: fixed;
+    right: 16px;
+    bottom: 18px;
+    z-index: 9997;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--primary);
+    color: #1a1a1a;
+    box-shadow: 0 3px 14px rgba(0,0,0,0.22);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pwa-install-button[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .pwa-install-button {
+        bottom: 78px;
+        right: 12px;
+    }
+}

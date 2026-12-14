@@ -20,13 +20,16 @@
         {% endif %}
 
         <form method="POST" action="/trabajador/login">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="campo">
-                <label>Usuario</label>
-                <input type="text" name="usuario" placeholder="Tu usuario" required autocomplete="off">
+                <label>Nombre de la obra</label>
+                <input type="text" name="obra" placeholder="Escríbelo como te lo dio el contratista" required autocomplete="organization">
             </div>
             <div class="campo">
-                <label>Contraseña</label>
-                <input type="password" name="password" placeholder="Tu contraseña" required>
+                <label>Código de acceso</label>
+                <div style="position:relative;">
+                    <input type="text" name="codigo" placeholder="Código único de 16 caracteres" required maxlength="16" autocomplete="one-time-code" style="width:100%;padding-right:12px;text-transform:uppercase;">
+                </div>
             </div>
             <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
                 Entrar
@@ -34,10 +37,7 @@
         </form>
 
         <p style="text-align:center;margin-top:16px;font-size:14px;color:var(--text-muted);">
-            ¿No tienes cuenta?
-            <a href="/trabajador/registro" style="color:var(--primary);font-weight:700;">
-                Registrarse
-            </a>
+            El contratista debe entregarte el nombre de la obra y tu código.
         </p>
     </div>
 </div>

@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+
+{% block contenido %}
+
+<div style="max-width:400px;margin:60px auto;">
+    <div class="card">
+        <h2 style="text-align:center;margin-bottom:24px;color:var(--primary);"><i class="bi bi-envelope-lock"></i> Recuperar contraseña</h2>
+
+        {% if error %}
+        <div style="background:#ffe0e0;border:1px solid #ff6b6b;border-radius:8px;
+                    padding:10px;margin-bottom:16px;color:#c00;font-size:14px;">
+            <i class="bi bi-x-circle-fill"></i> {{ error }}
+        </div>
+        {% endif %}
+
+        <p style="font-size:14px;color:var(--text-muted);margin-bottom:16px;">
+            Ingresa tu usuario de contratista y te enviaremos un código a tu correo registrado para recuperar tu contraseña.
+        </p>
+
+        <form method="POST" action="/recuperar-contratista">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="campo">
+                <label>Usuario</label>
+                <input type="text" name="usuario" placeholder="Tu usuario" required autocomplete="off">
+            </div>
+            <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
+                Enviar código
+            </button>
+        </form>
+
+
+        <div style="text-align:center;margin-top:16px;">
+            <a href="/login" style="font-size:13px;color:var(--text-muted);">
+                <i class="bi bi-arrow-left"></i> Volver al login
+            </a>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

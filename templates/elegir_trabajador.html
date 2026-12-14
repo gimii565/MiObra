@@ -13,6 +13,7 @@
     <div class="card" style="margin-bottom:20px;">
         <h3 style="margin-bottom:12px;color:var(--primary);">¿Con qué contratista trabajas?</h3>
         <form method="POST" action="/trabajador/elegir">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="campo">
                 <label>Nombre del contratista</label>
                 <input type="text" name="contratista" placeholder="Ej: juan123" required autocomplete="off">

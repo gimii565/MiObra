@@ -28,6 +28,7 @@
             <a href="/obra/{{ obra.id }}" class="btn-primary">Ver obra</a>
             <form method="POST" action="/obra/{{ obra.id }}/eliminar"
                   onsubmit="return confirm('¿Eliminar la obra {{ obra.nombre }}?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit"
                         style="background:#ffe0e0;color:#c00;border:none;
                                padding:10px 16px;border-radius:24px;cursor:pointer;

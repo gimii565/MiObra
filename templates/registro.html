@@ -19,7 +19,9 @@
         </div>
         {% endif %}
 
+        {% if registro_habilitado %}
         <form method="POST" action="/registro" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="campo">
                 <label>Nombre</label>
                 <input type="text" name="nombre_completo" placeholder="Tu nombre" required autocomplete="off">
@@ -33,6 +35,10 @@
                 <input type="text" name="usuario" placeholder="Ej: juan123" required autocomplete="off">
             </div>
             <div class="campo">
+                <label>Correo electrónico</label>
+                <input type="email" name="email" placeholder="tu@correo.com" required autocomplete="off">
+            </div>
+            <div class="campo">
                 <label>Teléfono (opcional)</label>
                 <input type="tel" name="telefono" placeholder="Ej: 70000000" autocomplete="off">
             </div>
@@ -44,16 +50,23 @@
             </div>
             <div class="campo">
                 <label>Contraseña</label>
-                <input type="password" name="password" placeholder="Mínimo 4 caracteres" required>
+                <div style="position:relative;">
+                    <input type="password" name="password" id="pass-reg" placeholder="Mínimo 8 caracteres" minlength="8" required autocomplete="new-password" style="width:100%;padding-right:40px;">
+                    <i class="bi bi-eye" onclick="togglePassword('pass-reg', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                </div>
             </div>
             <div class="campo">
                 <label>Confirmar contraseña</label>
-                <input type="password" name="confirmar" placeholder="Repite la contraseña" required>
+                <div style="position:relative;">
+                    <input type="password" name="confirmar" id="pass-reg-confirmar" placeholder="Repite la contraseña" required autocomplete="new-password" style="width:100%;padding-right:40px;">
+                    <i class="bi bi-eye" onclick="togglePassword('pass-reg-confirmar', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text-muted);"></i>
+                </div>
             </div>
             <button type="submit" class="btn-primary" style="width:100%;margin-top:8px;">
                 Crear cuenta
             </button>
         </form>
+        {% endif %}
 
         <p style="text-align:center;margin-top:16px;font-size:14px;color:var(--text-muted);">
             ¿Ya tienes cuenta?

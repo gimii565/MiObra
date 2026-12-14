@@ -1,0 +1,645 @@
+import os
+import re
+import unittest
+from datetime import date, timedelta
+
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SECRET_KEY"] = "test-only-secret"
+
+import app as application
+
+
+class ApplicationSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.app = application.app
+        self.app.config.update(
+            TESTING=True,
+            ENABLE_CONTRACTOR_REGISTRATION=False,
+            WTF_CSRF_ENABLED=False
+        )
+        with self.app.app_context():
+            application.db.drop_all()
+            application.db.create_all()
+            self.owner = application.Usuario(
+                usuario="owner",
+                password="unused",
+            )
+            self.other_owner = application.Usuario(
+                usuario="other",
+                password="unused",
+            )
+            application.db.session.add_all([self.owner, self.other_owner])
+            application.db.session.flush()
+            self.obra = application.Obra(
+                nombre="Obra propia",
+                usuario_id=self.owner.id,
+                fecha_inicio=date.today()
+            )
+            self.other_obra = application.Obra(
+                nombre="Otra obra",
+                usuario_id=self.other_owner.id,
+                fecha_inicio=date.today()
+            )
+            application.db.session.add_all([self.obra, self.other_obra])
+            application.db.session.flush()
+            self.trabajador = application.Trabajador(
+                nombre="Trabajador",
+                jornal_dia=100,
+                jornal_noche=50
+            )
+            application.db.session.add(self.trabajador)
+            application.db.session.flush()
+            application.db.session.add(application.TrabajadorObra(
+                trabajador_id=self.trabajador.id,
+                obra_id=self.other_obra.id,
+                jornal_dia=100,
+                jornal_noche=50,
+                rol="ayuco"
+            ))
+            lunes = date.today() - timedelta(days=date.today().weekday())
+            self.semana = application.Semana(
+                trabajador_id=self.trabajador.id,
+                obra_id=self.other_obra.id,
+                fecha_inicio=lunes,
+                saldo_anterior=50,
+                jornal_dia=100,
+                jornal_noche=50,
+                porcentaje_bono=10
+            )
+            application.db.session.add(self.semana)
+            application.db.session.commit()
+            self.owner_id = self.owner.id
+            self.other_owner_id = self.other_owner.id
+            self.obra_id = self.obra.id
+            self.other_obra_id = self.other_obra.id
+            self.trabajador_id = self.trabajador.id
+            self.semana_id = self.semana.id
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        with self.app.app_context():
+            application.db.session.remove()
+            application.db.engine.dispose()
+
+    def login_as_contractor(self, user_id):
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["usuario_id"] = user_id
+
+    def test_pwa_manifest_and_install_controls_are_available(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('rel="manifest"', html)
+        self.assertIn('id="pwa-install-button"', html)
+        self.assertIn("beforeinstallprompt", html)
+
+        manifest_response = self.client.get("/static/manifest.json")
+        self.assertEqual(manifest_response.status_code, 200)
+        manifest = manifest_response.get_json()
+        manifest_response.close()
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["scope"], "/")
+        self.assertEqual(
+            [icon["sizes"] for icon in manifest["icons"]],
+            ["192x192", "512x512"]
+        )
+
+        worker_response = self.client.get("/static/sw.js")
+        self.assertEqual(worker_response.status_code, 200)
+        worker_script = worker_response.get_data(as_text=True)
+        worker_response.close()
+        self.assertIn("miobra-static-v2", worker_script)
+
+    def test_attendance_api_requires_login_and_project_ownership(self):
+        day_index = min(date.today().weekday(), 5)
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][day_index]
+        payload = {"semana_id": self.semana_id, "dia": dia, "tipo": "completo"}
+
+        self.assertEqual(self.client.post("/api/asistencia", json=payload).status_code, 401)
+        self.login_as_contractor(self.owner_id)
+        self.assertEqual(self.client.post("/api/asistencia", json=payload).status_code, 404)
+
+        with self.app.app_context():
+            self.assertEqual(application.Asistencia.query.count(), 0)
+
+    def test_attendance_api_returns_a_rounded_numeric_balance(self):
+        self.login_as_contractor(self.other_owner_id)
+        dia = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"][
+            min(date.today().weekday(), 5)
+        ]
+        response = self.client.post("/api/asistencia", json={
+            "semana_id": self.semana_id,
+            "dia": dia,
+            "tipo": "completo"
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.json["saldo"], float)
+        self.assertEqual(response.json["saldo"], 165.0)
+
+    def test_bonus_is_added_to_the_balance_after_payments(self):
+        with self.app.app_context():
+            semana = application.db.session.get(application.Semana, self.semana_id)
+            semana.asistencias.append(application.Asistencia(
+                dia="lunes", tipo="completo"
+            ))
+            semana.pagos.append(application.Pago(monto=25))
+            self.assertEqual(application.calcular_saldo(semana), 137.5)
+
+    def test_journal_totals_use_exact_cent_values(self):
+        asistencias = [
+            application.Asistencia(dia=dia, tipo="completo")
+            for dia in ("lunes", "martes", "miercoles")
+        ]
+        total = application.total_jornal_semana(
+            asistencias,
+            application.Decimal("0.10"),
+            application.Decimal("0.00")
+        )
+        self.assertEqual(total, application.Decimal("0.30"))
+
+    def test_weekly_pay_rate_is_not_changed_by_later_worker_edits(self):
+        with self.app.app_context():
+            semana = application.db.session.get(application.Semana, self.semana_id)
+            semana.asistencias.append(application.Asistencia(
+                dia="lunes", tipo="completo"
+            ))
+            semana.trabajador.jornal_dia = 900
+            self.assertEqual(application.calcular_saldo(semana), 165)
+
+    def test_owner_can_update_bonus_but_not_another_owners_week(self):
+        response = self.client.post(
+            f"/semana/{self.semana_id}/bonificacion",
+            data={"porcentaje": "25"}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.login_as_contractor(self.owner_id)
+        self.assertEqual(self.client.post(
+            f"/semana/{self.semana_id}/bonificacion",
+            data={"porcentaje": "25"}
+        ).status_code, 404)
+        self.login_as_contractor(self.other_owner_id)
+        self.assertEqual(self.client.post(
+            f"/semana/{self.semana_id}/bonificacion",
+            data={"porcentaje": "25"}
+        ).status_code, 302)
+        with self.app.app_context():
+            semana = application.db.session.get(application.Semana, self.semana_id)
+            self.assertEqual(semana.porcentaje_bono, 25)
+
+    def test_contractor_week_page_renders_bonus_controls(self):
+        self.login_as_contractor(self.other_owner_id)
+        response = self.client.get(
+            f"/trabajador/{self.trabajador_id}/semana?obra_id={self.other_obra_id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Guardar bonificación", response.get_data(as_text=True))
+
+    def test_worker_search_only_returns_workers_related_to_contractors_projects(self):
+        self.login_as_contractor(self.owner_id)
+        own_results = self.client.get(
+            "/api/buscar-trabajadores?q=Trabajador"
+        ).get_json()
+        self.assertEqual(own_results, [])
+
+        self.login_as_contractor(self.other_owner_id)
+        related_results = self.client.get(
+            "/api/buscar-trabajadores?q=Trabajador"
+        ).get_json()
+        self.assertEqual(len(related_results), 1)
+        self.assertEqual(related_results[0]["id"], self.trabajador_id)
+
+    def test_contractor_creates_worker_with_one_time_access_code(self):
+        payload = {
+            "nombre": "Nuevo",
+            "apellido": "Trabajador",
+            "rol": "ayuco",
+            "jornal_dia": "120",
+            "jornal_noche": "60",
+        }
+        self.assertEqual(self.client.post(
+            f"/obra/{self.obra_id}/trabajador/nuevo", data=payload
+        ).status_code, 302)
+        self.login_as_contractor(self.owner_id)
+        self.assertEqual(
+            self.client.get(f"/obra/{self.obra_id}/trabajador/nuevo").status_code,
+            200
+        )
+        response = self.client.post(
+            f"/obra/{self.obra_id}/trabajador/nuevo",
+            data=payload,
+            follow_redirects=True
+        )
+        self.assertEqual(response.status_code, 200)
+        codigo = re.search(
+            r'<code id="codigo-acceso"[^>]*>(.*?)</code>',
+            response.get_data(as_text=True),
+            re.S
+        ).group(1).strip()
+        self.assertEqual(len(codigo), 16)
+        with self.app.app_context():
+            trabajador = application.Trabajador.query.filter_by(nombre="Nuevo").one()
+            asignacion = application.TrabajadorObra.query.filter_by(
+                trabajador_id=trabajador.id,
+                obra_id=self.obra_id,
+                activo=True
+            ).one()
+            self.assertEqual(
+                asignacion.codigo_acceso_hash,
+                application.hash_codigo_acceso(codigo)
+            )
+            worker_columns = {
+                column["name"]
+                for column in application.db.inspect(
+                    application.db.engine
+                ).get_columns("trabajadores")
+            }
+            self.assertTrue({
+                "usuario", "password", "email", "codigo_reset",
+                "codigo_reset_expira"
+            }.isdisjoint(worker_columns))
+
+        with self.client.session_transaction() as session:
+            session.clear()
+        response = self.client.post("/trabajador/login", data={
+            "obra": "  OBRA PROPIA ",
+            "codigo": codigo.lower()
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as session:
+            self.assertEqual(session["trabajador_id"], trabajador.id)
+            asignacion_id = session["trabajador_obra_id"]
+        response = self.client.get(
+            f"/mi-semana/{trabajador.id}?obra_id={self.other_obra_id}"
+        )
+        self.assertEqual(response.status_code, 404)
+        with self.client.session_transaction() as session:
+            self.assertEqual(session["trabajador_obra_id"], asignacion_id)
+
+    def test_access_code_is_single_display_and_can_be_reissued(self):
+        self.login_as_contractor(self.owner_id)
+        created = self.client.post(
+            f"/obra/{self.obra_id}/trabajador/nuevo",
+            data={
+                "nombre": "Trabajador código",
+                "jornal_dia": "100",
+                "jornal_noche": "50",
+                "rol": "ayuco",
+            },
+            follow_redirects=True
+        )
+        old_code = re.search(
+            r'<code id="codigo-acceso"[^>]*>(.*?)</code>',
+            created.get_data(as_text=True),
+            re.S
+        ).group(1).strip()
+        with self.app.app_context():
+            trabajador_id = application.Trabajador.query.filter_by(
+                nombre="Trabajador código"
+            ).one().id
+        with self.client.session_transaction() as session:
+            session.pop("codigo_acceso_temporal", None)
+        self.assertEqual(self.client.get(
+            f"/obra/{self.obra_id}/trabajador/{trabajador_id}/codigo"
+        ).status_code, 404)
+
+        renewed = self.client.post(
+            f"/obra/{self.obra_id}/trabajador/{trabajador_id}/codigo/nuevo",
+            follow_redirects=True
+        )
+        new_code = re.search(
+            r'<code id="codigo-acceso"[^>]*>(.*?)</code>',
+            renewed.get_data(as_text=True),
+            re.S
+        ).group(1).strip()
+        self.assertNotEqual(new_code, old_code)
+
+        with self.client.session_transaction() as session:
+            session.clear()
+        rejected = self.client.post("/trabajador/login", data={
+            "obra": "Obra propia",
+            "codigo": old_code
+        })
+        self.assertIn("incorrectos", rejected.get_data(as_text=True))
+        accepted = self.client.post("/trabajador/login", data={
+            "obra": "Obra propia",
+            "codigo": new_code
+        })
+        self.assertEqual(accepted.status_code, 302)
+
+    def test_contractor_can_view_consolidated_project_report(self):
+        self.login_as_contractor(self.other_owner_id)
+        with self.app.app_context():
+            obra = application.db.session.get(
+                application.Obra, self.other_obra_id
+            )
+            obra.presupuesto_total = 1000
+            semana_actual = application.db.session.get(
+                application.Semana, self.semana_id
+            )
+            semana_actual.asistencias.append(application.Asistencia(
+                dia="lunes", tipo="completo"
+            ))
+            semana_actual.pagos.append(application.Pago(monto=25))
+            semana_anterior = application.Semana(
+                trabajador_id=self.trabajador_id,
+                obra_id=self.other_obra_id,
+                fecha_inicio=semana_actual.fecha_inicio - timedelta(days=7),
+                jornal_dia=100,
+                jornal_noche=50,
+                porcentaje_bono=0
+            )
+            semana_anterior.asistencias.append(application.Asistencia(
+                dia="lunes", tipo="medio"
+            ))
+            application.db.session.add_all([
+                semana_anterior,
+                application.Retiro(
+                    obra_id=self.other_obra_id,
+                    monto=200,
+                    nota="Materiales"
+                )
+            ])
+            application.db.session.commit()
+        obra_page = self.client.get(f"/obra/{self.other_obra_id}")
+        self.assertIn(
+            "Descargar reporte de obra (PDF)",
+            obra_page.get_data(as_text=True)
+        )
+        response = self.client.get(
+            f"/obra/{self.other_obra_id}/reporte"
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Reporte general de obra", html)
+        self.assertIn("Retiros de dinero", html)
+        self.assertIn("Planillas semanales de todos los trabajadores", html)
+        self.assertIn("2 semanas de planilla", html)
+        self.assertIn("Bs. 200.00", html)
+        self.assertIn("Bs. 150.00", html)
+        individual_report = self.client.get(
+            f"/trabajador/{self.trabajador_id}/semana/reporte"
+            f"?obra_id={self.other_obra_id}"
+        )
+        self.assertEqual(individual_report.status_code, 200)
+        self.assertIn(
+            "Reporte Semanal",
+            individual_report.get_data(as_text=True)
+        )
+        self.login_as_contractor(self.owner_id)
+        self.assertEqual(
+            self.client.get(f"/obra/{self.other_obra_id}/reporte").status_code,
+            404
+        )
+
+    def test_post_requests_require_a_valid_csrf_token(self):
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        try:
+            login_page = self.client.get("/trabajador/login")
+            token = re.search(
+                r'name="csrf_token" value="([^"]+)"',
+                login_page.get_data(as_text=True)
+            ).group(1)
+            self.assertEqual(self.client.post(
+                "/trabajador/login",
+                data={"obra": "Obra propia", "codigo": "INVALIDO"}
+            ).status_code, 400)
+            valid_token = self.client.post(
+                "/trabajador/login",
+                data={
+                    "csrf_token": token,
+                    "obra": "Obra propia",
+                    "codigo": "INVALIDO"
+                }
+            )
+            self.assertEqual(valid_token.status_code, 200)
+            self.assertIn(
+                "incorrectos",
+                valid_token.get_data(as_text=True)
+            )
+            self.assertEqual(self.client.post(
+                "/api/asistencia",
+                json={}
+            ).status_code, 400)
+            self.assertEqual(self.client.post(
+                "/api/asistencia",
+                json={},
+                headers={"X-CSRFToken": token}
+            ).status_code, 401)
+        finally:
+            self.app.config["WTF_CSRF_ENABLED"] = False
+
+    def test_state_changes_are_not_triggered_by_get_requests(self):
+        self.assertEqual(self.client.get("/logout").status_code, 405)
+        self.assertEqual(self.client.get("/trabajador/logout").status_code, 405)
+        with self.app.app_context():
+            asignacion_id = application.TrabajadorObra.query.filter_by(
+                trabajador_id=self.trabajador_id,
+                obra_id=self.other_obra_id
+            ).one().id
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["trabajador_id"] = self.trabajador_id
+            session["trabajador_obra_id"] = asignacion_id
+        self.assertEqual(
+            self.client.get(
+                f"/trabajador/salir-obra/{self.other_obra_id}"
+            ).status_code,
+            405
+        )
+        with self.app.app_context():
+            asignacion = application.db.session.get(
+                application.TrabajadorObra, asignacion_id
+            )
+            self.assertEqual(asignacion.estado, "activa")
+
+    def test_project_budget_rejects_negative_and_non_finite_values(self):
+        self.login_as_contractor(self.owner_id)
+        for presupuesto in ("-10", "NaN", "Infinity"):
+            with self.subTest(presupuesto=presupuesto):
+                response = self.client.post("/obra/nueva", data={
+                    "nombre": "Obra inválida",
+                    "presupuesto": presupuesto
+                })
+                self.assertEqual(response.status_code, 400)
+        with self.app.app_context():
+            self.assertEqual(
+                application.Obra.query.filter_by(
+                    nombre="Obra inválida"
+                ).count(),
+                0
+            )
+        self.assertEqual(self.client.post("/obra/nueva", data={
+            "nombre": "Obra válida",
+            "presupuesto": "125.50"
+        }).status_code, 302)
+        with self.app.app_context():
+            obra = application.Obra.query.filter_by(
+                nombre="Obra válida"
+            ).one()
+            self.assertEqual(
+                obra.presupuesto_total,
+                application.Decimal("125.50")
+            )
+
+    def test_money_columns_use_fixed_decimal_storage(self):
+        monetary_columns = {
+            "obras": ("presupuesto_total",),
+            "trabajadores": ("jornal_dia", "jornal_noche"),
+            "semanas": (
+                "saldo_anterior", "jornal_dia", "jornal_noche"
+            ),
+            "pagos": ("monto",),
+            "retiros": ("monto",),
+            "solicitudes": ("jornal_dia", "jornal_noche"),
+            "trabajador_obras": ("jornal_dia", "jornal_noche")
+        }
+        with self.app.app_context():
+            inspector = application.db.inspect(application.db.engine)
+            for table, names in monetary_columns.items():
+                types = {
+                    column["name"]: column["type"]
+                    for column in inspector.get_columns(table)
+                }
+                for name in names:
+                    with self.subTest(table=table, column=name):
+                        self.assertIsInstance(types[name], application.Numeric)
+                        self.assertNotIsInstance(types[name], application.Float)
+
+    def test_consolidated_report_can_be_downloaded_as_pdf(self):
+        self.login_as_contractor(self.other_owner_id)
+        response = self.client.get(
+            f"/obra/{self.other_obra_id}/reporte/pdf"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "application/pdf")
+        self.assertTrue(response.data.startswith(b"%PDF"))
+
+    def test_existing_database_migration_removes_old_credentials(self):
+        with self.app.app_context():
+            with application.db.engine.begin() as connection:
+                connection.execute(application.text(
+                    "DROP INDEX uq_trabajador_obras_codigo_acceso_hash"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajador_obras DROP COLUMN codigo_acceso_hash"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajadores ADD COLUMN usuario VARCHAR(100)"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajadores ADD COLUMN password VARCHAR(200)"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajadores ADD COLUMN email VARCHAR(100)"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajadores ADD COLUMN codigo_reset VARCHAR(10)"
+                ))
+                connection.execute(application.text(
+                    "ALTER TABLE trabajadores ADD COLUMN codigo_reset_expira DATETIME"
+                ))
+                connection.execute(application.text(
+                    "UPDATE trabajadores SET usuario = 'legacy', password = 'legacy-hash', "
+                    "email = 'legacy@example.test', codigo_reset = '123456', "
+                    "codigo_reset_expira = CURRENT_TIMESTAMP"
+                ))
+            application.migrar_columnas_existentes()
+            inspector = application.db.inspect(application.db.engine)
+            columns = {
+                column["name"]
+                for column in inspector.get_columns("trabajador_obras")
+            }
+            indices = {
+                index["name"]: index
+                for index in inspector.get_indexes("trabajador_obras")
+            }
+            self.assertIn("codigo_acceso_hash", columns)
+            self.assertTrue(
+                indices["uq_trabajador_obras_codigo_acceso_hash"]["unique"]
+            )
+            worker_columns = {
+                column["name"]
+                for column in inspector.get_columns("trabajadores")
+            }
+            self.assertTrue({
+                "usuario", "password", "email", "codigo_reset",
+                "codigo_reset_expira"
+            }.isdisjoint(worker_columns))
+
+    def test_public_account_creation_is_closed(self):
+        with self.app.app_context():
+            contractors_before = application.Usuario.query.count()
+            workers_before = application.Trabajador.query.count()
+        self.assertEqual(self.client.post("/trabajador/registro").status_code, 302)
+        self.assertEqual(self.client.get("/registro").status_code, 403)
+        self.assertEqual(self.client.post("/registro", data={
+            "usuario": "public-signup",
+            "password": "unaclave-larga",
+            "confirmar": "unaclave-larga"
+        }).status_code, 403)
+        with self.app.app_context():
+            self.assertEqual(application.Usuario.query.count(), contractors_before)
+            self.assertEqual(application.Trabajador.query.count(), workers_before)
+        legacy_login = self.client.post("/trabajador/login", data={
+            "usuario": "worker",
+            "password": "old-password",
+        })
+        self.assertEqual(legacy_login.status_code, 200)
+        self.assertIn(
+            "Ingresa el nombre de la obra",
+            legacy_login.get_data(as_text=True)
+        )
+        self.assertEqual(self.client.get("/recuperar-trabajador").status_code, 404)
+
+    def test_chat_api_does_not_accept_unauthenticated_messages(self):
+        response = self.client.post("/api/enviar_mensaje", json={
+            "contenido": "hola",
+            "destinatario_tipo": "trabajador",
+            "destinatario_id": self.trabajador_id
+        })
+        self.assertEqual(response.status_code, 401)
+        with self.app.app_context():
+            self.assertEqual(application.Mensaje.query.count(), 0)
+
+    def test_chat_requires_a_worker_contractor_relationship(self):
+        self.login_as_contractor(self.owner_id)
+        response = self.client.post("/api/enviar_mensaje", json={
+            "contenido": "no autorizado",
+            "destinatario_tipo": "trabajador",
+            "destinatario_id": self.trabajador_id
+        })
+        self.assertEqual(response.status_code, 403)
+        self.login_as_contractor(self.other_owner_id)
+        self.assertEqual(
+            self.client.get(f"/chat/contratista/{self.trabajador_id}").status_code,
+            200
+        )
+        response = self.client.post("/api/enviar_mensaje", json={
+            "contenido": "mensaje autorizado",
+            "destinatario_tipo": "trabajador",
+            "destinatario_id": self.trabajador_id
+        })
+        self.assertEqual(response.status_code, 200)
+
+    def test_worker_week_page_is_scoped_to_its_own_account(self):
+        with self.app.app_context():
+            asignacion_id = application.TrabajadorObra.query.filter_by(
+                trabajador_id=self.trabajador_id,
+                obra_id=self.other_obra_id
+            ).one().id
+        with self.client.session_transaction() as session:
+            session.clear()
+            session["trabajador_id"] = self.trabajador_id
+            session["trabajador_obra_id"] = asignacion_id
+        own_week = self.client.get(
+            f"/mi-semana/{self.trabajador_id}?obra_id={self.other_obra_id}"
+        )
+        self.assertEqual(own_week.status_code, 200)
+        self.assertNotIn("Guardar bonificación", own_week.get_data(as_text=True))
+        another_worker = self.client.get("/mi-semana/999?obra_id=1")
+        self.assertEqual(another_worker.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
