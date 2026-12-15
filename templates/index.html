@@ -26,9 +26,7 @@
 
 {% block contenido %}
 
-<div style="height:calc(100vh - 56px);display:flex;flex-direction:column;
-            align-items:center;justify-content:center;padding:16px;
-            box-sizing:border-box;">
+<div class="landing-page">
 
     <!-- Logo -->
     <img src="/static/logo.png"
@@ -46,8 +44,7 @@
     </p>
 
     <!-- Cards -->
-    <div style="display:flex;flex-direction:column;gap:clamp(8px, 2vh, 14px);
-                width:100%;max-width:360px;">
+    <div class="landing-roles">
 
         <a href="/login" style="text-decoration:none;">
             <div style="background:var(--surface);border-radius:16px;
