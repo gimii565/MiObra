@@ -594,9 +594,15 @@ class ApplicationSecurityTests(unittest.TestCase):
             application.db.session.commit()
         obra_page = self.client.get(f"/obra/{self.other_obra_id}")
         self.assertIn(
-            "Descargar reporte de obra (PDF)",
+            "Descargar PDF",
             obra_page.get_data(as_text=True)
         )
+        obra_html = obra_page.get_data(as_text=True)
+        self.assertIn('id="presupuesto"', obra_html)
+        self.assertIn('id="semana"', obra_html)
+        self.assertIn('id="trabajadores"', obra_html)
+        self.assertIn("Presupuesto y movimientos", obra_html)
+        self.assertIn("Resumen de la semana", obra_html)
         response = self.client.get(
             f"/obra/{self.other_obra_id}/reporte"
         )

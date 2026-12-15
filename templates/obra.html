@@ -1,273 +1,325 @@
 {% extends 'base.html' %}
 
+{% block title %}{{ obra.nombre }} - MiObra{% endblock %}
+
 {% block contenido %}
-
-<div class="encabezado">
-    <h1>{{ obra.nombre }}</h1>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <a href="/obra/{{ obra.id }}/reporte/pdf" class="btn-primary">
-            <i class="bi bi-file-earmark-pdf-fill"></i> Descargar reporte de obra (PDF)
-        </a>
-        <a href="/obra/{{ obra.id }}/reporte" class="btn-secondary">
-            Vista previa
-        </a>
-        <a href="/contratista" class="btn-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
-    </div>
-</div>
-
-<div class="card" style="margin-bottom:20px;">
-    <p>{{ obra.descripcion }}</p>
-
-    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
-        <h3 style="font-size:15px;margin-bottom:2px;"><i class="bi bi-cash-coin"></i> Presupuesto de la obra</h3>
-        <p style="font-size:12px;margin-bottom:14px;">Control de gastos vs presupuesto</p>
-
-        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">
-            <span>Retirado: <strong>Bs. {{ total_retiros }}</strong></span>
-            <span>{{ porcentaje_gastado }}% del presupuesto</span>
+<div class="obra-page">
+    <header class="obra-header">
+        <div>
+            <a href="/contratista" class="obra-back"><i class="bi bi-arrow-left"></i> Mis obras</a>
+            <p class="obra-eyebrow">Panel de obra</p>
+            <h1>{{ obra.nombre }}</h1>
+            {% if obra.descripcion %}
+            <p class="obra-description">{{ obra.descripcion }}</p>
+            {% endif %}
         </div>
-        <div style="background:var(--border);border-radius:8px;height:10px;overflow:hidden;margin-bottom:14px;">
-            <div style="background:var(--primary);height:100%;width:{{ porcentaje_gastado if porcentaje_gastado <= 100 else 100 }}%;"></div>
+        <div class="obra-header-actions">
+            <a href="/obra/{{ obra.id }}/reporte" class="btn-secondary">
+                <i class="bi bi-eye-fill"></i> Ver reporte
+            </a>
+            <a href="/obra/{{ obra.id }}/reporte/pdf" class="btn-primary">
+                <i class="bi bi-file-earmark-pdf-fill"></i> Descargar PDF
+            </a>
+        </div>
+    </header>
+
+    <nav class="obra-shortcuts" aria-label="Acciones rápidas de la obra">
+        <a href="#presupuesto"><i class="bi bi-wallet2"></i><span>Presupuesto</span></a>
+        <a href="#semana"><i class="bi bi-calendar-week"></i><span>Semana</span></a>
+        <a href="#trabajadores"><i class="bi bi-people-fill"></i><span>Trabajadores</span></a>
+        <a href="/obra/{{ obra.id }}/fotos"><i class="bi bi-camera-fill"></i><span>Fotos</span></a>
+        <a href="/obra/{{ obra.id }}/archivados"><i class="bi bi-box-seam-fill"></i><span>Archivados</span></a>
+    </nav>
+
+    <section id="presupuesto" class="obra-section">
+        <div class="obra-section-heading">
+            <div>
+                <p class="obra-section-kicker">Dinero de la obra</p>
+                <h2>Presupuesto y movimientos</h2>
+            </div>
+            <span class="obra-section-icon"><i class="bi bi-wallet2"></i></span>
         </div>
 
-        <div style="display:flex;gap:8px;text-align:center;">
-            <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
-                <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Presupuesto</p>
+        <div class="budget-overview">
+            <div class="budget-main">
+                <p>Dinero disponible</p>
+                <strong class="budget-main-value">Bs. {{ bs(saldo_disponible) }}</strong>
+                <div class="budget-progress" aria-label="{{ porcentaje_gastado }}% del presupuesto retirado">
+                    <span style="width: {{ porcentaje_gastado if porcentaje_gastado <= 100 else 100 }}%"></span>
+                </div>
+                <div class="budget-progress-label">
+                    <span>Retirado: Bs. {{ bs(total_retiros) }}</span>
+                    <strong>{{ porcentaje_gastado }}%</strong>
+                </div>
+            </div>
+            <div class="budget-stat">
+                <span>Presupuesto total</span>
                 <strong>Bs. {{ bs(obra.presupuesto_total) }}</strong>
             </div>
-            <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
-                <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Retirado</p>
+            <div class="budget-stat">
+                <span>Total retirado</span>
                 <strong>Bs. {{ bs(total_retiros) }}</strong>
             </div>
-            <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px 6px;">
-                <p style="font-size:11px;text-transform:uppercase;margin-bottom:4px;">Disponible</p>
-                <strong style="color:var(--primary);">Bs. {{ bs(saldo_disponible) }}</strong>
-            </div>
         </div>
-    </div>
 
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
-        <a href="/obra/{{ obra.id }}/fotos" class="btn-secondary"><i class="bi bi-camera-fill"></i> Ver fotos</a>
-        <a href="/obra/{{ obra.id }}/archivados" class="btn-secondary"><i class="bi bi-box-seam-fill"></i> Ver archivados</a>
-    </div>
-</div>
-
-<div class="card" style="margin-bottom:20px;border-left:4px solid #e65100;">
-    <h3 style="color:#e65100;margin-bottom:12px;"><i class="bi bi-cash-coin"></i> Registrar Retiro</h3>
-    <form method="POST" action="/obra/{{ obra.id }}/retiro">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
-            <div class="campo" style="flex:1;min-width:120px;">
-                <label>Monto (Bs.)</label>
-                <input type="number" name="monto" placeholder="0" step="0.01" required>
-            </div>
-            <div class="campo" style="flex:2;min-width:150px;">
-                <label>Nota</label>
-                <input type="text" name="nota" placeholder="Ej: Pago semana 1" autocomplete="off">
-            </div>
-            <button type="submit" class="btn-primary" style="margin-bottom:12px;background:#e65100;">
-                Registrar Retiro
-            </button>
-        </div>
-    </form>
-    {% if obra.retiros %}
-    <table style="width:100%;border-collapse:collapse;margin-top:10px;">
-        <thead>
-            <tr style="background:var(--bg);">
-                <th style="padding:8px;text-align:left;">Fecha</th>
-                <th style="padding:8px;text-align:left;">Nota</th>
-                <th style="padding:8px;text-align:right;">Monto</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for r in obra.retiros|sort(attribute='fecha', reverse=True) %}
-            <tr style="border-bottom:1px solid var(--border);">
-                <td style="padding:8px;">{{ r.fecha.strftime('%d/%m/%Y') }}</td>
-                <td style="padding:8px;">{{ r.nota }}</td>
-                <td style="padding:8px;text-align:right;color:#e65100;font-weight:bold;">Bs. {{ r.monto }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
-</div>
-
-<div class="card" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        {% if puede_retroceder %}
-<a href="/obra/{{ obra.id }}?semana_offset={{ semana_offset - 1 }}" class="btn-secondary" style="padding:8px 14px;">‹</a>
-{% else %}
-<span class="btn-secondary" style="padding:8px 14px;opacity:0.3;cursor:not-allowed;">‹</span>
-{% endif %}
-        <div style="text-align:center;">
-            <p style="font-size:14px;font-weight:700;">{{ lunes.strftime('%d/%m/%Y') }} — {{ sabado.strftime('%d/%m/%Y') }}</p>
-            {% if es_semana_actual %}
-            <span style="display:inline-block;margin-top:4px;background:var(--primary);color:#1a1a1a;font-size:11px;font-weight:800;padding:2px 10px;border-radius:10px;">ACTUAL</span>
-            {% endif %}
-        </div>
-        {% if puede_avanzar %}
-<a href="/obra/{{ obra.id }}?semana_offset={{ semana_offset + 1 }}" class="btn-secondary" style="padding:8px 14px;">›</a>
-{% else %}
-<span class="btn-secondary" style="padding:8px 14px;opacity:0.3;cursor:not-allowed;">›</span>
-{% endif %}
-    </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-        <div style="background:var(--bg);border-radius:12px;padding:12px;text-align:center;">
-            <p style="font-size:11px;color:var(--text-muted);font-weight:700;text-transform:uppercase;margin-bottom:4px;">Saldo semana</p>
-            <p style="font-size:20px;font-weight:800;color:var(--primary);">Bs. {{ total_semana_actual }}</p>
-            <p style="font-size:10px;color:var(--text-muted);">Solo esta semana</p>
-        </div>
-        <div style="background:#3a1414;border-radius:12px;padding:12px;text-align:center;border:1px solid #5a2020;">
-            <p style="font-size:11px;color:#ff8a8a;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Saldo con deudas</p>
-            <p style="font-size:20px;font-weight:800;color:#ff5252;">Bs. {{ total_deuda_general }}</p>
-            <p style="font-size:10px;color:#ff8a8a;">Incluye deudas anteriores</p>
-        </div>
-    </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center;">
-            <p style="font-size:11px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Maestros</p>
-            <p style="font-size:18px;font-weight:800;color:var(--primary);">Bs. {{ saldo_maestros }}</p>
-        </div>
-        <div style="background:var(--bg);border-radius:12px;padding:10px;text-align:center;">
-            <p style="font-size:11px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Ayucos</p>
-            <p style="font-size:18px;font-weight:800;color:#28a745;">Bs. {{ saldo_ayucos }}</p>
-        </div>
-    </div>
-</div>
-
-{% if notificaciones %}
-<div style="margin-bottom:20px;">
-    {% for n in notificaciones %}
-    {% set partes = n.tipo.split(':') %}
-    {% set tipo_notif = partes[0] %}
-    {% set deuda = partes[1] if partes|length > 1 else '0' %}
-    <div class="card" style="border-left:4px solid {% if tipo_notif == 'salida_con_deuda' %}#e65100{% else %}#28a745{% endif %};margin-bottom:12px;">
-        <p style="font-weight:bold;margin-bottom:8px;">
-            {% if tipo_notif == 'salida_con_deuda' %}
-            <i class="bi bi-exclamation-triangle-fill"></i> <strong>{{ n.trabajador.nombre }} {{ n.trabajador.apellido or '' }}</strong>
-            se está saliendo de esta obra. Se le debe <strong style="color:#e65100;">Bs. {{ deuda }}</strong>.
-            La obra quedará archivada hasta que se salde la deuda.
-            {% else %}
-            <i class="bi bi-emoji-smile-fill"></i> <strong>{{ n.trabajador.nombre }} {{ n.trabajador.apellido or '' }}</strong>
-            se está saliendo de esta obra. No tiene deudas pendientes.
-            {% endif %}
-        </p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            {% if tipo_notif == 'salida_con_deuda' %}
-            <form method="POST" action="/notificacion/{{ n.id }}/accion">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="accion" value="archivar">
-                <button type="submit"
-                    style="background:#fff3cd;color:#7a5500;border:none;
-                           padding:10px 16px;border-radius:24px;cursor:pointer;
-                           font-size:13px;font-weight:700;">
-                    <i class="bi bi-box-seam-fill"></i> Aceptar y archivar
-                </button>
-            </form>
-            {% else %}
-            <form method="POST" action="/notificacion/{{ n.id }}/accion">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="accion" value="archivar">
-                <button type="submit"
-                    style="background:#d4edda;color:#155724;border:none;
-                           padding:10px 16px;border-radius:24px;cursor:pointer;
-                           font-size:13px;font-weight:700;">
-                    <i class="bi bi-check-circle-fill"></i> Aceptar
-                </button>
-            </form>
-            <form method="POST" action="/notificacion/{{ n.id }}/accion">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="accion" value="eliminar">
-                <button type="submit"
-                    style="background:#ffe0e0;color:#c00;border:none;
-                           padding:10px 16px;border-radius:24px;cursor:pointer;
-                           font-size:13px;font-weight:700;">
-                    <i class="bi bi-trash-fill"></i> Eliminar de la obra
-                </button>
-            </form>
-            {% endif %}
-        </div>
-    </div>
-    {% endfor %}
-</div>
-{% endif %}
-
-<div class="encabezado" style="margin-bottom:15px;">
-    <h2>Trabajadores</h2>
-    <a href="/obra/{{ obra.id }}/trabajador/nuevo" class="btn-primary">+ Agregar</a>
-</div>
-
-{% if resumen_trabajadores %}
-    <div class="grid-obras">
-        {% for r in resumen_trabajadores %}
-        {% set t = r.trabajador %}
-        <div class="card">
-            <h2>{{ t.nombre }} {{ t.apellido or '' }}</h2>
-            <p>Rol: <strong>{{ t.rol }}</strong></p>
-            <p>Sueldo por día: <strong>Bs. {{ t.jornal_dia }}</strong></p>
-
-            <div style="margin-top:10px;padding:10px;background:var(--bg);border-radius:8px;">
-                <p style="font-size:13px;color:var(--text-muted);">Saldo semana actual:</p>
-                <p style="font-size:18px;font-weight:bold;color:var(--primary);">Bs. {{ r.saldo_semana }}</p>
-            </div>
-
-            {% if r.deuda_total > 0 %}
-            <div style="margin-top:8px;padding:10px;background:#fff3cd;border-radius:8px;">
-                <p style="font-size:13px;color:#7a5500;"><i class="bi bi-exclamation-triangle-fill"></i> Deuda total acumulada:</p>
-                <p style="font-size:18px;font-weight:bold;color:#e65100;">Bs. {{ r.deuda_total }}</p>
-            </div>
-            {% else %}
-            <div style="margin-top:8px;padding:10px;background:#d4edda;border-radius:8px;">
-                <p style="font-size:13px;color:#155724;"><i class="bi bi-check-circle-fill"></i> Al día — sin deudas</p>
-            </div>
-            {% endif %}
-
-            <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-                <a href="/trabajador/{{ t.id }}/semana?obra_id={{ obra.id }}&semana_offset={{ semana_offset | int }}" class="btn-primary">Ver semana</a>
-                <a href="/trabajador/{{ t.id }}/editar?obra_id={{ obra.id }}" class="btn-secondary"><i class="bi bi-pencil-fill"></i> Editar</a>
-                <form method="POST" action="/obra/{{ obra.id }}/trabajador/{{ t.id }}/codigo/nuevo">
+        <div class="obra-two-column">
+            <div class="obra-subcard">
+                <div class="obra-subcard-heading">
+                    <div>
+                        <h3><i class="bi bi-dash-circle-fill"></i> Registrar retiro</h3>
+                        <p>Anota cuando salga dinero de la obra.</p>
+                    </div>
+                </div>
+                <form method="POST" action="/obra/{{ obra.id }}/retiro" class="withdraw-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn-secondary" title="El código anterior dejará de funcionar">
-                        <i class="bi bi-key-fill"></i> Generar código
+                    <div class="campo">
+                        <label for="retiro-monto">Monto (Bs.)</label>
+                        <input id="retiro-monto" type="number" name="monto" placeholder="0.00" step="0.01" min="0" required>
+                    </div>
+                    <div class="campo">
+                        <label for="retiro-nota">Detalle</label>
+                        <input id="retiro-nota" type="text" name="nota" placeholder="Ej. Pago de la semana 1" autocomplete="off">
+                    </div>
+                    <button type="submit" class="btn-primary withdrawal-button">
+                        <i class="bi bi-plus-circle-fill"></i> Registrar retiro
                     </button>
                 </form>
+            </div>
 
-                {% if r.deuda_total > 0 %}
-                <form method="POST" action="/trabajador/{{ t.id }}/archivar"
-                      onsubmit="return confirm('{{ t.nombre }} tiene deuda de Bs. {{ r.deuda_total }}. ¿Archivar igualmente?')">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="obra_id" value="{{ obra.id }}">
-                    <button type="submit"
-                            style="background:#fff3cd;color:#7a5500;border:none;
-                                   padding:10px 14px;border-radius:24px;cursor:pointer;
-                                   font-size:13px;font-weight:700;margin-top:8px;">
-                        <i class="bi bi-box-seam-fill"></i> Archivar
-                    </button>
-                </form>
+            <div class="obra-subcard">
+                <div class="obra-subcard-heading">
+                    <div>
+                        <h3><i class="bi bi-clock-history"></i> Últimos retiros</h3>
+                        <p>Movimientos registrados recientemente.</p>
+                    </div>
+                </div>
+                {% if obra.retiros %}
+                <div class="withdrawal-list">
+                    {% for r in obra.retiros|sort(attribute='fecha', reverse=True) %}
+                    <div class="withdrawal-item">
+                        <div>
+                            <strong>{{ r.nota or 'Retiro sin detalle' }}</strong>
+                            <span>{{ r.fecha.strftime('%d/%m/%Y') }}</span>
+                        </div>
+                        <strong class="withdrawal-amount">- Bs. {{ bs(r.monto) }}</strong>
+                    </div>
+                    {% endfor %}
+                </div>
                 {% else %}
-                <form method="POST" action="/trabajador/{{ t.id }}/eliminar"
-                      onsubmit="return confirm('¿Quitar a {{ t.nombre }} de esta obra?')">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="obra_id" value="{{ obra.id }}">
-                    <button type="submit"
-                            style="background:#ffe0e0;color:#c00;border:none;
-                                   padding:10px 14px;border-radius:24px;cursor:pointer;
-                                   font-size:13px;font-weight:700;margin-top:8px;">
-                        <i class="bi bi-trash-fill"></i> Quitar
-                    </button>
-                </form>
+                <div class="obra-empty-small">
+                    <i class="bi bi-receipt"></i>
+                    <p>Todavía no hay retiros registrados.</p>
+                </div>
                 {% endif %}
             </div>
         </div>
-        {% endfor %}
-    </div>
-{% else %}
-    <div class="vacio">
-        <p>No hay trabajadores en esta obra.</p>
-        <a href="/obra/{{ obra.id }}/trabajador/nuevo" class="btn-primary">Agregar trabajador</a>
-    </div>
-{% endif %}
+    </section>
 
+    <section id="semana" class="obra-section">
+        <div class="obra-section-heading">
+            <div>
+                <p class="obra-section-kicker">Control semanal</p>
+                <h2>Resumen de la semana</h2>
+            </div>
+            <span class="obra-section-icon"><i class="bi bi-calendar-week"></i></span>
+        </div>
+
+        <div class="week-navigation">
+            {% if puede_retroceder %}
+            <a href="/obra/{{ obra.id }}?semana_offset={{ semana_offset - 1 }}" class="week-arrow" aria-label="Semana anterior">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+            {% else %}
+            <span class="week-arrow is-disabled" aria-hidden="true"><i class="bi bi-chevron-left"></i></span>
+            {% endif %}
+            <div class="week-date">
+                <strong>{{ lunes.strftime('%d/%m/%Y') }} — {{ sabado.strftime('%d/%m/%Y') }}</strong>
+                {% if es_semana_actual %}
+                <span>Semana actual</span>
+                {% endif %}
+            </div>
+            {% if puede_avanzar %}
+            <a href="/obra/{{ obra.id }}?semana_offset={{ semana_offset + 1 }}" class="week-arrow" aria-label="Semana siguiente">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+            {% else %}
+            <span class="week-arrow is-disabled" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
+            {% endif %}
+        </div>
+
+        <div class="week-summary">
+            <article class="week-stat week-stat-primary">
+                <span>Saldo de esta semana</span>
+                <strong>Bs. {{ bs(total_semana_actual) }}</strong>
+                <small>Solo los trabajadores activos</small>
+            </article>
+            <article class="week-stat week-stat-danger">
+                <span>Saldo con deudas</span>
+                <strong>Bs. {{ bs(total_deuda_general) }}</strong>
+                <small>Incluye saldos anteriores</small>
+            </article>
+            <article class="week-stat">
+                <span>Maestros</span>
+                <strong>Bs. {{ bs(saldo_maestros) }}</strong>
+                <small>Saldo de la semana</small>
+            </article>
+            <article class="week-stat">
+                <span>Ayucos</span>
+                <strong>Bs. {{ bs(saldo_ayucos) }}</strong>
+                <small>Saldo de la semana</small>
+            </article>
+        </div>
+    </section>
+
+    {% if notificaciones %}
+    <section class="obra-section notifications-section">
+        <div class="obra-section-heading">
+            <div>
+                <p class="obra-section-kicker">Requieren atención</p>
+                <h2>Solicitudes de salida</h2>
+            </div>
+            <span class="obra-section-icon notification-icon"><i class="bi bi-bell-fill"></i></span>
+        </div>
+        <div class="notification-list">
+            {% for n in notificaciones %}
+            {% set partes = n.tipo.split(':') %}
+            {% set tipo_notif = partes[0] %}
+            {% set deuda = partes[1] if partes|length > 1 else '0' %}
+            <article class="notification-card {% if tipo_notif == 'salida_con_deuda' %}notification-warning{% else %}notification-success{% endif %}">
+                <div class="notification-copy">
+                    <i class="bi {% if tipo_notif == 'salida_con_deuda' %}bi-exclamation-triangle-fill{% else %}bi-check-circle-fill{% endif %}"></i>
+                    <div>
+                        <strong>{{ n.trabajador.nombre }} {{ n.trabajador.apellido or '' }}</strong>
+                        {% if tipo_notif == 'salida_con_deuda' %}
+                        <p>Quiere salir de la obra y tiene una deuda de <strong>Bs. {{ deuda }}</strong>. La obra quedará archivada hasta saldarla.</p>
+                        {% else %}
+                        <p>Quiere salir de la obra y no tiene deudas pendientes.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="notification-actions">
+                    {% if tipo_notif == 'salida_con_deuda' %}
+                    <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="accion" value="archivar">
+                        <button type="submit" class="notification-button warning"><i class="bi bi-box-seam-fill"></i> Aceptar y archivar</button>
+                    </form>
+                    {% else %}
+                    <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="accion" value="archivar">
+                        <button type="submit" class="notification-button success"><i class="bi bi-check-circle-fill"></i> Aceptar</button>
+                    </form>
+                    <form method="POST" action="/notificacion/{{ n.id }}/accion">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="accion" value="eliminar">
+                        <button type="submit" class="notification-button danger"><i class="bi bi-trash-fill"></i> Eliminar de la obra</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <section id="trabajadores" class="obra-section">
+        <div class="obra-section-heading workers-heading">
+            <div>
+                <p class="obra-section-kicker">Equipo de trabajo</p>
+                <h2>Trabajadores</h2>
+                <p>{{ resumen_trabajadores|length }} trabajador{% if resumen_trabajadores|length != 1 %}es{% endif %} en esta obra</p>
+            </div>
+            <a href="/obra/{{ obra.id }}/trabajador/nuevo" class="btn-primary">
+                <i class="bi bi-person-plus-fill"></i> Agregar trabajador
+            </a>
+        </div>
+
+        {% if resumen_trabajadores %}
+        <div class="worker-grid">
+            {% for r in resumen_trabajadores %}
+            {% set t = r.trabajador %}
+            <article class="worker-card">
+                <div class="worker-card-header">
+                    <div class="worker-avatar">{{ t.nombre[0]|upper }}{{ t.apellido[0]|upper if t.apellido else '' }}</div>
+                    <div>
+                        <h3>{{ t.nombre }} {{ t.apellido or '' }}</h3>
+                        <p><span class="role-badge">{{ t.rol|capitalize }}</span></p>
+                    </div>
+                </div>
+
+                <div class="worker-details">
+                    <div>
+                        <span>Jornal diario</span>
+                        <strong>Bs. {{ bs(t.jornal_dia) }}</strong>
+                    </div>
+                    <div>
+                        <span>Saldo esta semana</span>
+                        <strong class="positive-value">Bs. {{ bs(r.saldo_semana) }}</strong>
+                    </div>
+                </div>
+
+                {% if r.deuda_total > 0 %}
+                <div class="worker-debt">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <div>
+                        <span>Deuda acumulada</span>
+                        <strong>Bs. {{ bs(r.deuda_total) }}</strong>
+                    </div>
+                </div>
+                {% else %}
+                <div class="worker-clear">
+                    <i class="bi bi-check-circle-fill"></i>
+                    <span>Al día, sin deudas pendientes</span>
+                </div>
+                {% endif %}
+
+                <div class="worker-actions">
+                    <a href="/trabajador/{{ t.id }}/semana?obra_id={{ obra.id }}&semana_offset={{ semana_offset | int }}" class="btn-primary">
+                        <i class="bi bi-calendar-check-fill"></i> Ver semana
+                    </a>
+                    <a href="/trabajador/{{ t.id }}/editar?obra_id={{ obra.id }}" class="btn-secondary">
+                        <i class="bi bi-pencil-fill"></i> Editar
+                    </a>
+                    <form method="POST" action="/obra/{{ obra.id }}/trabajador/{{ t.id }}/codigo/nuevo">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn-secondary" title="El código anterior dejará de funcionar">
+                            <i class="bi bi-key-fill"></i> Código
+                        </button>
+                    </form>
+                    {% if r.deuda_total > 0 %}
+                    <form method="POST" action="/trabajador/{{ t.id }}/archivar"
+                          onsubmit="return confirm('{{ t.nombre }} tiene deuda de Bs. {{ r.deuda_total }}. ¿Archivar igualmente?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="obra_id" value="{{ obra.id }}">
+                        <button type="submit" class="worker-remove warning">
+                            <i class="bi bi-box-seam-fill"></i> Archivar
+                        </button>
+                    </form>
+                    {% else %}
+                    <form method="POST" action="/trabajador/{{ t.id }}/eliminar"
+                          onsubmit="return confirm('¿Quitar a {{ t.nombre }} de esta obra?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="obra_id" value="{{ obra.id }}">
+                        <button type="submit" class="worker-remove danger">
+                            <i class="bi bi-trash-fill"></i> Quitar
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="vacio workers-empty">
+            <i class="bi bi-people"></i>
+            <h3>Aún no hay trabajadores</h3>
+            <p>Agrega al primer trabajador para comenzar a controlar su semana.</p>
+            <a href="/obra/{{ obra.id }}/trabajador/nuevo" class="btn-primary">
+                <i class="bi bi-person-plus-fill"></i> Agregar trabajador
+            </a>
+        </div>
+        {% endif %}
+    </section>
+</div>
 {% endblock %}
