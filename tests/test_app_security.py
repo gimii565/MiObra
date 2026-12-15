@@ -168,7 +168,7 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertEqual(worker_response.status_code, 200)
         worker_script = worker_response.get_data(as_text=True)
         worker_response.close()
-        self.assertIn("miobra-static-v2", worker_script)
+        self.assertIn("miobra-static-v3", worker_script)
 
     def test_attendance_api_requires_login_and_project_ownership(self):
         day_index = min(date.today().weekday(), 5)

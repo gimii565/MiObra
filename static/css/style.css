@@ -330,7 +330,7 @@ nav a {
         height: 36px !important;
     }
 
-    nav span {
+    nav > div:first-child > span {
         font-size: 18px !important;
     }
 
@@ -1028,28 +1028,38 @@ body.oscuro .worker-clear {
     }
 
     .obra-header-actions {
+        display: grid;
         width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
     }
 
     .obra-header-actions a {
-        flex: 1;
         min-width: 0;
+        padding: 9px 8px;
         text-align: center;
     }
 
     .obra-shortcuts {
-        grid-template-columns: repeat(5, minmax(54px, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 4px;
         padding: 8px;
-        overflow-x: auto;
-        scrollbar-width: thin;
     }
 
-    .obra-shortcuts a,
+    nav.obra-shortcuts a,
     .obra-tab {
-        min-width: 54px;
-        min-height: 58px;
-        font-size: 10px;
+        min-width: 0;
+        min-height: 62px;
+        padding: 8px 2px;
+        font-size: 9px;
+        line-height: 1.1;
+        overflow-wrap: anywhere;
+    }
+
+    nav.obra-shortcuts a > span,
+    .obra-tab > span {
+        font-size: 9px;
+        line-height: 1.1;
     }
 
     .obra-section {
@@ -1198,22 +1208,12 @@ body.oscuro .worker-clear {
         padding-left: 8px;
     }
 
-    .obra-header-actions,
     .worker-actions {
         grid-template-columns: 1fr;
     }
 
-    .obra-header-actions {
-        display: grid;
-    }
-
-    .obra-shortcuts {
-        grid-template-columns: repeat(5, 56px);
-    }
-
-    .obra-shortcuts a,
-    .obra-tab {
-        min-width: 56px;
+    .obra-header-actions a {
+        font-size: 12px;
     }
 
     .nav-bottom-item {

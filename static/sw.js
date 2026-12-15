@@ -1,4 +1,4 @@
-const CACHE = 'miobra-static-v2';
+const CACHE = 'miobra-static-v3';
 const ARCHIVOS = new Set([
     '/static/css/style.css',
     '/static/manifest.json',
