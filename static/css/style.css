@@ -394,23 +394,33 @@ nav a {
     box-shadow: var(--card-shadow);
 }
 
-.obra-shortcuts a {
+.obra-shortcuts a,
+.obra-tab {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 5px;
     padding: 10px 5px;
+    border: 0;
     border-radius: 12px;
+    background: transparent;
     color: var(--text-muted);
     font-size: 12px;
     font-weight: 700;
     text-decoration: none;
+    cursor: pointer;
     transition: background 0.2s, color 0.2s;
 }
 
-.obra-shortcuts a:hover {
+.obra-shortcuts a:hover,
+.obra-tab:hover,
+.obra-tab.is-active {
     background: var(--secondary-bg);
     color: var(--secondary-text);
+}
+
+.obra-tab.is-active {
+    box-shadow: inset 0 -3px 0 var(--primary);
 }
 
 .obra-shortcuts i { font-size: 20px; }
@@ -422,6 +432,10 @@ nav a {
     border-radius: var(--radius);
     box-shadow: var(--card-shadow);
     scroll-margin-top: 72px;
+}
+
+.obra-section[hidden] {
+    display: none;
 }
 
 .obra-section-heading {
@@ -918,7 +932,8 @@ body.oscuro .worker-clear {
         overflow-x: auto;
     }
 
-    .obra-shortcuts a {
+    .obra-shortcuts a,
+    .obra-tab {
         min-width: 58px;
         font-size: 10px;
     }

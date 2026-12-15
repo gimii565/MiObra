@@ -603,6 +603,10 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertIn('id="trabajadores"', obra_html)
         self.assertIn("Presupuesto y movimientos", obra_html)
         self.assertIn("Resumen de la semana", obra_html)
+        self.assertIn('data-obra-tab="presupuesto"', obra_html)
+        self.assertIn('data-obra-tab="semana"', obra_html)
+        self.assertIn('data-obra-tab="trabajadores"', obra_html)
+        self.assertIn("mostrarSeccion(nombre)", obra_html)
         response = self.client.get(
             f"/obra/{self.other_obra_id}/reporte"
         )

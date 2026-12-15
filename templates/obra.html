@@ -23,15 +23,21 @@
         </div>
     </header>
 
-    <nav class="obra-shortcuts" aria-label="Acciones rápidas de la obra">
-        <a href="#presupuesto"><i class="bi bi-wallet2"></i><span>Presupuesto</span></a>
-        <a href="#semana"><i class="bi bi-calendar-week"></i><span>Semana</span></a>
-        <a href="#trabajadores"><i class="bi bi-people-fill"></i><span>Trabajadores</span></a>
+    <nav class="obra-shortcuts" aria-label="Secciones y acciones de la obra">
+        <button type="button" class="obra-tab is-active" data-obra-tab="presupuesto" aria-selected="true">
+            <i class="bi bi-wallet2"></i><span>Presupuesto</span>
+        </button>
+        <button type="button" class="obra-tab" data-obra-tab="semana" aria-selected="false">
+            <i class="bi bi-calendar-week"></i><span>Semana</span>
+        </button>
+        <button type="button" class="obra-tab" data-obra-tab="trabajadores" aria-selected="false">
+            <i class="bi bi-people-fill"></i><span>Trabajadores</span>
+        </button>
         <a href="/obra/{{ obra.id }}/fotos"><i class="bi bi-camera-fill"></i><span>Fotos</span></a>
         <a href="/obra/{{ obra.id }}/archivados"><i class="bi bi-box-seam-fill"></i><span>Archivados</span></a>
     </nav>
 
-    <section id="presupuesto" class="obra-section">
+    <section id="presupuesto" class="obra-section" data-obra-panel="presupuesto">
         <div class="obra-section-heading">
             <div>
                 <p class="obra-section-kicker">Dinero de la obra</p>
@@ -115,7 +121,7 @@
         </div>
     </section>
 
-    <section id="semana" class="obra-section">
+    <section id="semana" class="obra-section" data-obra-panel="semana" hidden>
         <div class="obra-section-heading">
             <div>
                 <p class="obra-section-kicker">Control semanal</p>
@@ -172,7 +178,7 @@
     </section>
 
     {% if notificaciones %}
-    <section class="obra-section notifications-section">
+    <section class="obra-section notifications-section" data-obra-panel="trabajadores" hidden>
         <div class="obra-section-heading">
             <div>
                 <p class="obra-section-kicker">Requieren atención</p>
@@ -223,7 +229,7 @@
     </section>
     {% endif %}
 
-    <section id="trabajadores" class="obra-section">
+    <section id="trabajadores" class="obra-section" data-obra-panel="trabajadores" hidden>
         <div class="obra-section-heading workers-heading">
             <div>
                 <p class="obra-section-kicker">Equipo de trabajo</p>
@@ -322,4 +328,38 @@
         {% endif %}
     </section>
 </div>
+
+<script>
+    (() => {
+        const tabs = Array.from(document.querySelectorAll('[data-obra-tab]'));
+        const panels = Array.from(document.querySelectorAll('[data-obra-panel]'));
+
+        function mostrarSeccion(nombre) {
+            tabs.forEach(tab => {
+                const activo = tab.dataset.obraTab === nombre;
+                tab.classList.toggle('is-active', activo);
+                tab.setAttribute('aria-selected', activo ? 'true' : 'false');
+            });
+
+            panels.forEach(panel => {
+                panel.hidden = panel.dataset.obraPanel !== nombre;
+            });
+        }
+
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const nombre = tab.dataset.obraTab;
+                mostrarSeccion(nombre);
+                history.replaceState(null, '', `#${nombre}`);
+            });
+        });
+
+        const nombreInicial = window.location.hash.slice(1);
+        mostrarSeccion(
+            tabs.some(tab => tab.dataset.obraTab === nombreInicial)
+                ? nombreInicial
+                : 'presupuesto'
+        );
+    })();
+</script>
 {% endblock %}
