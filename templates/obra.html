@@ -290,7 +290,7 @@
                     <form method="POST" action="/obra/{{ obra.id }}/trabajador/{{ t.id }}/codigo/nuevo">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn-secondary" title="El código anterior dejará de funcionar">
-                            <i class="bi bi-key-fill"></i> Código
+                            <i class="bi bi-key-fill"></i> Nuevo código
                         </button>
                     </form>
                     {% if r.deuda_total > 0 %}
