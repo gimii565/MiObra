@@ -2869,6 +2869,16 @@ def api_mensajes(rem_tipo, rem_id, dest_tipo, dest_id):
                     Mensaje.destinatario_tipo == rem_tipo, Mensaje.destinatario_id == rem_id)
         )
     ).order_by(Mensaje.id.asc()).limit(100).all()
+    mensajes_recibidos_sin_leer = [
+        m for m in msgs
+        if m.destinatario_tipo == actor_tipo
+        and m.destinatario_id == actor_id
+        and not m.leido
+    ]
+    if mensajes_recibidos_sin_leer:
+        for mensaje in mensajes_recibidos_sin_leer:
+            mensaje.leido = True
+        db.session.commit()
     return jsonify([{
         'id': m.id,
         'contenido': m.contenido,
@@ -2876,6 +2886,60 @@ def api_mensajes(rem_tipo, rem_id, dest_tipo, dest_id):
         'remitente_id': m.remitente_id,
         'fecha': m.fecha.strftime('%H:%M')
     } for m in msgs])
+
+@app.route('/api/mensajes/no_leidos')
+def api_mensajes_no_leidos():
+    actor_tipo, actor_id = datos_actor()
+    if actor_tipo is None:
+        return jsonify({'error': 'No autorizado'}), 401
+
+    conversaciones = db.session.query(
+        Mensaje.remitente_tipo,
+        Mensaje.remitente_id,
+        db.func.count(Mensaje.id),
+        db.func.max(Mensaje.id)
+    ).filter_by(
+        destinatario_tipo=actor_tipo,
+        destinatario_id=actor_id,
+        leido=False
+    ).group_by(
+        Mensaje.remitente_tipo,
+        Mensaje.remitente_id
+    ).all()
+
+    notificaciones = []
+    for remitente_tipo, remitente_id, cantidad, ultimo_id in conversaciones:
+        if not chat_autorizado(remitente_tipo, remitente_id):
+            continue
+        mensaje = db.session.get(Mensaje, ultimo_id)
+        if remitente_tipo == 'trabajador':
+            remitente = db.session.get(Trabajador, remitente_id)
+            nombre = (
+                f'{remitente.nombre} {remitente.apellido or ""}'.strip()
+                if remitente else 'Trabajador'
+            )
+        else:
+            remitente = db.session.get(Usuario, remitente_id)
+            nombre = remitente.usuario if remitente else 'Contratista'
+
+        if actor_tipo == 'contratista':
+            url = url_for('chat_contratista', trabajador_id=remitente_id)
+        else:
+            url = url_for('chat_trabajador', usuario_id=remitente_id)
+
+        notificaciones.append({
+            'id': mensaje.id,
+            'contenido': mensaje.contenido,
+            'remitente': nombre,
+            'cantidad': cantidad,
+            'tag': (
+                f'miobra-chat-{actor_tipo}-{actor_id}-'
+                f'{remitente_tipo}-{remitente_id}'
+            ),
+            'url': url
+        })
+
+    return jsonify(notificaciones)
 
 @app.route('/api/enviar_mensaje', methods=['POST'])
 def api_enviar_mensaje():

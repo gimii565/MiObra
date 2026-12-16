@@ -168,7 +168,7 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertEqual(worker_response.status_code, 200)
         worker_script = worker_response.get_data(as_text=True)
         worker_response.close()
-        self.assertIn("miobra-static-v3", worker_script)
+        self.assertIn("miobra-static-v4", worker_script)
 
     def test_attendance_api_requires_login_and_project_ownership(self):
         day_index = min(date.today().weekday(), 5)
@@ -1187,8 +1187,69 @@ class ApplicationSecurityTests(unittest.TestCase):
             "destinatario_id": self.trabajador_id
         })
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            self.client.get("/api/mensajes/no_leidos").status_code,
+            401
+        )
         with self.app.app_context():
             self.assertEqual(application.Mensaje.query.count(), 0)
+
+    def test_unread_message_notifications_disappear_when_chat_is_read(self):
+        self.login_as_contractor(self.other_owner_id)
+        with self.app.app_context():
+            application.db.session.add(application.Mensaje(
+                remitente_tipo="trabajador",
+                remitente_id=self.trabajador_id,
+                destinatario_tipo="contratista",
+                destinatario_id=self.other_owner_id,
+                contenido="Necesito materiales",
+            ))
+            application.db.session.commit()
+
+        unread = self.client.get("/api/mensajes/no_leidos")
+        self.assertEqual(unread.status_code, 200)
+        notification = unread.get_json()[0]
+        self.assertEqual(notification["remitente"], "Trabajador")
+        self.assertEqual(notification["cantidad"], 1)
+        self.assertEqual(
+            notification["url"],
+            f"/chat/contratista/{self.trabajador_id}"
+        )
+
+        self.assertEqual(
+            self.client.get(notification["url"]).status_code,
+            200
+        )
+        self.assertEqual(
+            self.client.get("/api/mensajes/no_leidos").get_json(),
+            []
+        )
+
+    def test_chat_message_poll_marks_received_messages_as_read(self):
+        self.login_as_contractor(self.other_owner_id)
+        with self.app.app_context():
+            mensaje = application.Mensaje(
+                remitente_tipo="trabajador",
+                remitente_id=self.trabajador_id,
+                destinatario_tipo="contratista",
+                destinatario_id=self.other_owner_id,
+                contenido="Mensaje nuevo",
+            )
+            application.db.session.add(mensaje)
+            application.db.session.commit()
+            mensaje_id = mensaje.id
+
+        response = self.client.get(
+            f"/api/mensajes/contratista/{self.other_owner_id}"
+            f"/trabajador/{self.trabajador_id}?desde_id=0"
+        )
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            mensaje = application.db.session.get(
+                application.Mensaje,
+                mensaje_id
+            )
+            self.assertTrue(mensaje.leido)
 
     def test_chat_requires_a_worker_contractor_relationship(self):
         self.login_as_contractor(self.owner_id)

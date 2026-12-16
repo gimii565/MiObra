@@ -1,4 +1,4 @@
-const CACHE = 'miobra-static-v3';
+const CACHE = 'miobra-static-v4';
 const ARCHIVOS = new Set([
     '/static/css/style.css',
     '/static/manifest.json',
@@ -54,5 +54,26 @@ self.addEventListener('fetch', event => {
             if (cachedResponse) return cachedResponse;
             throw error;
         }
+    })());
+});
+
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    const url = new URL(event.notification.data.url, self.location.origin);
+    if (url.origin !== self.location.origin) return;
+
+    event.waitUntil((async () => {
+        const windows = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true
+        });
+        for (const client of windows) {
+            if ('focus' in client) {
+                await client.focus();
+                if ('navigate' in client) await client.navigate(url.href);
+                return;
+            }
+        }
+        await self.clients.openWindow(url.href);
     })());
 });

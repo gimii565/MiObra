@@ -168,6 +168,9 @@ setInterval(() => {
     .then(msgs => {
         msgs.forEach(m => {
             if (!document.getElementById('msg-' + m.id)) {
+                if (m.remitente_tipo !== yo_tipo || m.remitente_id !== yo_id) {
+                    window.MiObraMessages?.playSound();
+                }
                 agregarMensaje(m);
             }
         });
