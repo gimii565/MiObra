@@ -34,7 +34,13 @@
         <div id="nav-desktop-links">
             {% if session.get('usuario_id') %}
             <a href="/contratista" class="nav-link-desktop"><i class="bi bi-building"></i> Obras</a>
-            <a href="/chats" class="nav-link-desktop"><i class="bi bi-chat-dots-fill"></i> Chats</a>
+            <a href="/chats" class="nav-link-desktop" aria-label="Chats">
+                <i class="bi bi-chat-dots-fill"></i> Chats
+                <span class="nav-unread-badge" id="mensajes-no-leidos-desktop"
+                      data-total-mensajes {{ 'hidden' if not mensajes_no_leidos }}>
+                    {{ mensajes_no_leidos }}
+                </span>
+            </a>
             <a href="/perfil" class="nav-link-desktop"><i class="bi bi-person-fill"></i> Perfil</a>
             <button onclick="setTema('claro')" id="btn-claro-d" class="nav-btn-tema"><i class="bi bi-sun-fill"></i></button>
             <button onclick="setTema('oscuro')" id="btn-oscuro-d" class="nav-btn-tema"><i class="bi bi-moon-stars-fill"></i></button>
@@ -47,7 +53,13 @@
             {% elif session.get('trabajador_id') %}
             <a href="/trabajador/inicio" class="nav-link-desktop"><i class="bi bi-house-door-fill"></i> Inicio</a>
             <a href="/mi-semana/{{ session.get('trabajador_id') }}" class="nav-link-desktop"><i class="bi bi-calendar3"></i> Semana</a>
-            <a href="/chats" class="nav-link-desktop"><i class="bi bi-chat-dots-fill"></i> Chats</a>
+            <a href="/chats" class="nav-link-desktop" aria-label="Chats">
+                <i class="bi bi-chat-dots-fill"></i> Chats
+                <span class="nav-unread-badge" id="mensajes-no-leidos-desktop"
+                      data-total-mensajes {{ 'hidden' if not mensajes_no_leidos }}>
+                    {{ mensajes_no_leidos }}
+                </span>
+            </a>
             <a href="/trabajador/perfil" class="nav-link-desktop">👤 Perfil</a>
             <button onclick="setTema('claro')" id="btn-claro-d" class="nav-btn-tema"><i class="bi bi-sun-fill"></i></button>
             <button onclick="setTema('oscuro')" id="btn-oscuro-d" class="nav-btn-tema"><i class="bi bi-moon-stars-fill"></i></button>
@@ -76,8 +88,13 @@
             <span><i class="bi bi-building"></i></span>
             <span>Obras</span>
         </a>
-        <a href="/chats" class="nav-bottom-item">
-            <span><i class="bi bi-chat-dots-fill"></i></span>
+        <a href="/chats" class="nav-bottom-item" aria-label="Chats">
+            <span class="nav-chat-icon"><i class="bi bi-chat-dots-fill"></i>
+                <span class="nav-unread-badge" id="mensajes-no-leidos-mobile"
+                      data-total-mensajes {{ 'hidden' if not mensajes_no_leidos }}>
+                    {{ mensajes_no_leidos }}
+                </span>
+            </span>
             <span>Chats</span>
         </a>
         <a href="/perfil" class="nav-bottom-item">
@@ -97,8 +114,13 @@
             <span><i class="bi bi-calendar3"></i></span>
             <span>Semana</span>
         </a>
-        <a href="/chats" class="nav-bottom-item">
-            <span><i class="bi bi-chat-dots-fill"></i></span>
+        <a href="/chats" class="nav-bottom-item" aria-label="Chats">
+            <span class="nav-chat-icon"><i class="bi bi-chat-dots-fill"></i>
+                <span class="nav-unread-badge" id="mensajes-no-leidos-mobile"
+                      data-total-mensajes {{ 'hidden' if not mensajes_no_leidos }}>
+                    {{ mensajes_no_leidos }}
+                </span>
+            </span>
             <span>Chats</span>
         </a>
         <div class="nav-bottom-item" onclick="toggleMenuCelular()" style="cursor:pointer;">

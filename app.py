@@ -599,10 +599,20 @@ def nueva_semana(trabajador_id, obra_id, fecha_inicio, saldo_anterior):
 # ─────────────────────────────────────────
 @app.context_processor
 def utilidades():
+    actor_tipo, actor_id = datos_actor()
+    mensajes_no_leidos = 0
+    if actor_tipo:
+        mensajes_no_leidos = Mensaje.query.filter_by(
+            destinatario_tipo=actor_tipo,
+            destinatario_id=actor_id,
+            leido=False
+        ).count()
+
     return dict(
         timedelta=timedelta,
         calcular_saldo=calcular_saldo,
         session=session,
+        mensajes_no_leidos=mensajes_no_leidos,
         today=date.today,
         bs=formato_bs,
         public_base_url=app.config['PUBLIC_BASE_URL'],

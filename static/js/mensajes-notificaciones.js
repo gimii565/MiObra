@@ -23,15 +23,27 @@
         const ahora = contextoAudio.currentTime;
         const golpe = contextoAudio.createOscillator();
         const volumen = contextoAudio.createGain();
+        const impacto = contextoAudio.createOscillator();
+        const volumenImpacto = contextoAudio.createGain();
         golpe.type = 'triangle';
         golpe.frequency.setValueAtTime(190, ahora);
         golpe.frequency.exponentialRampToValueAtTime(55, ahora + 0.13);
-        volumen.gain.setValueAtTime(0.35, ahora);
+        volumen.gain.setValueAtTime(0.95, ahora);
         volumen.gain.exponentialRampToValueAtTime(0.001, ahora + 0.15);
         golpe.connect(volumen);
         volumen.connect(contextoAudio.destination);
         golpe.start(ahora);
         golpe.stop(ahora + 0.16);
+
+        impacto.type = 'square';
+        impacto.frequency.setValueAtTime(900, ahora);
+        impacto.frequency.exponentialRampToValueAtTime(320, ahora + 0.035);
+        volumenImpacto.gain.setValueAtTime(0.2, ahora);
+        volumenImpacto.gain.exponentialRampToValueAtTime(0.001, ahora + 0.045);
+        impacto.connect(volumenImpacto);
+        volumenImpacto.connect(contextoAudio.destination);
+        impacto.start(ahora);
+        impacto.stop(ahora + 0.05);
     }
 
     async function cerrarNotificacionesLeidas(registro, tagsActivos) {
@@ -55,6 +67,32 @@
                 throw new Error(`No se pudieron consultar mensajes (${respuesta.status}).`);
             }
             const mensajes = await respuesta.json();
+            const totalNoLeidos = mensajes.reduce(
+                (total, mensaje) => total + mensaje.cantidad,
+                0
+            );
+            const mensajesPorChat = new Map(
+                mensajes.map(mensaje => [mensaje.url, mensaje.cantidad])
+            );
+            document.querySelectorAll('[data-total-mensajes]').forEach(badge => {
+                badge.textContent = totalNoLeidos;
+                badge.hidden = totalNoLeidos === 0;
+            });
+            document.querySelectorAll('.chat-item').forEach(chat => {
+                const badge = chat.querySelector('[data-unread-chat-badge]');
+                if (!badge) return;
+                const cantidad = mensajesPorChat.get(chat.getAttribute('href')) || 0;
+                badge.textContent = cantidad;
+                badge.hidden = cantidad === 0;
+            });
+            document.querySelectorAll('a[href="/chats"]').forEach(link => {
+                link.setAttribute(
+                    'aria-label',
+                    totalNoLeidos
+                        ? `Chats, ${totalNoLeidos} mensajes sin leer`
+                        : 'Chats'
+                );
+            });
             let registro = null;
             if (
                 'Notification' in window
@@ -95,6 +133,7 @@
                             badge: '/static/icon-192.png',
                             tag: mensaje.tag,
                             renotify: esNuevo,
+                            vibrate: [250, 100, 250],
                             data: {url: mensaje.url}
                         }
                     );

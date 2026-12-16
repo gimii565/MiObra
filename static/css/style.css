@@ -281,6 +281,35 @@ nav a {
 
 .nav-bottom-item span:first-child { font-size: 22px; }
 .nav-bottom-item.activa { color: var(--primary); }
+.nav-chat-icon {
+    display: inline-flex;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+}
+.nav-unread-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #e53935;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    vertical-align: middle;
+}
+.nav-unread-badge[hidden] { display: none; }
+.chat-unread-badge[hidden] { display: none !important; }
+.nav-chat-icon .nav-unread-badge {
+    position: absolute;
+    top: -5px;
+    right: -12px;
+    border: 2px solid var(--surface);
+}
 
 /* ═══════════════════════════════════════
    DESKTOP — mayor a 768px
@@ -1297,6 +1326,7 @@ body.oscuro .worker-clear {
     border-radius: 8px;
     transition: background 0.2s;
 }
+.nav-link-desktop .nav-unread-badge { margin-left: 4px; }
 .nav-link-desktop:hover {
     background: rgba(255,255,255,0.15);
 }

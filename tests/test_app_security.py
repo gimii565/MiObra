@@ -1197,24 +1197,33 @@ class ApplicationSecurityTests(unittest.TestCase):
     def test_unread_message_notifications_disappear_when_chat_is_read(self):
         self.login_as_contractor(self.other_owner_id)
         with self.app.app_context():
-            application.db.session.add(application.Mensaje(
-                remitente_tipo="trabajador",
-                remitente_id=self.trabajador_id,
-                destinatario_tipo="contratista",
-                destinatario_id=self.other_owner_id,
-                contenido="Necesito materiales",
-            ))
+            application.db.session.add_all([
+                application.Mensaje(
+                    remitente_tipo="trabajador",
+                    remitente_id=self.trabajador_id,
+                    destinatario_tipo="contratista",
+                    destinatario_id=self.other_owner_id,
+                    contenido=f"Mensaje {numero}",
+                )
+                for numero in range(1, 4)
+            ])
             application.db.session.commit()
 
         unread = self.client.get("/api/mensajes/no_leidos")
         self.assertEqual(unread.status_code, 200)
         notification = unread.get_json()[0]
         self.assertEqual(notification["remitente"], "Trabajador")
-        self.assertEqual(notification["cantidad"], 1)
+        self.assertEqual(notification["cantidad"], 3)
         self.assertEqual(
             notification["url"],
             f"/chat/contratista/{self.trabajador_id}"
         )
+        chats = self.client.get("/chats").get_data(as_text=True)
+        self.assertRegex(
+            chats,
+            r'id="mensajes-no-leidos-desktop"[^>]*>\s*3\s*</span>'
+        )
+        self.assertRegex(chats, r'data-unread-chat-badge[^>]*>\s*3\s*</span>')
 
         self.assertEqual(
             self.client.get(notification["url"]).status_code,
@@ -1223,6 +1232,11 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/mensajes/no_leidos").get_json(),
             []
+        )
+        chats = self.client.get("/chats").get_data(as_text=True)
+        self.assertRegex(
+            chats,
+            r'id="mensajes-no-leidos-desktop"[^>]*hidden>\s*0\s*</span>'
         )
 
     def test_chat_message_poll_marks_received_messages_as_read(self):
