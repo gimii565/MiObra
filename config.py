@@ -40,6 +40,12 @@ class Config:
     GOOGLE_SITE_VERIFICATION = os.getenv(
         "GOOGLE_SITE_VERIFICATION", ""
     ).strip()
+    VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+    VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+    VAPID_CLAIMS_EMAIL = os.getenv(
+        "VAPID_CLAIMS_EMAIL",
+        MAIL_FROM_EMAIL or PUBLIC_BASE_URL
+    ).strip()
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = os.getenv(

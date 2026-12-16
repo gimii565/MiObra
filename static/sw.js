@@ -1,4 +1,4 @@
-const CACHE = 'miobra-static-v4';
+const CACHE = 'miobra-static-v5';
 const ARCHIVOS = new Set([
     '/static/css/style.css',
     '/static/manifest.json',
@@ -57,9 +57,36 @@ self.addEventListener('fetch', event => {
     })());
 });
 
+self.addEventListener('push', event => {
+    let payload = {};
+    if (event.data) {
+        try {
+            payload = event.data.json();
+        } catch (error) {
+            console.error('No se pudo leer la notificación push.', error);
+        }
+    }
+
+    event.waitUntil(self.registration.showNotification(
+        payload.title || 'Nuevo mensaje en MiObra',
+        {
+            body: payload.body || 'Tienes un mensaje sin leer.',
+            icon: '/static/icon-192.png',
+            badge: '/static/icon-192.png',
+            tag: payload.tag || 'miobra-mensaje',
+            renotify: true,
+            vibrate: [250, 100, 250],
+            data: {url: payload.url || '/chats'}
+        }
+    ));
+});
+
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-    const url = new URL(event.notification.data.url, self.location.origin);
+    const url = new URL(
+        event.notification.data?.url || '/chats',
+        self.location.origin
+    );
     if (url.origin !== self.location.origin) return;
 
     event.waitUntil((async () => {

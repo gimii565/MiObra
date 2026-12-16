@@ -8,3 +8,5 @@ python-dotenv
 weasyprint
 cloudinary
 gunicorn
+pywebpush
+requests

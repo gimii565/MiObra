@@ -1,4 +1,5 @@
 import os
+import base64
 import hashlib
 import hmac
 import json
@@ -13,6 +14,8 @@ from flask import Flask, abort, current_app, render_template, request, redirect,
 from flask_socketio import SocketIO, emit, join_room
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from pywebpush import WebPushException, webpush
+from requests.exceptions import RequestException
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -323,6 +326,15 @@ class Mensaje(db.Model):
     leido = db.Column(db.Boolean, default=False)
     fecha = db.Column(db.DateTime, default=datetime.now)
 
+class PushSubscription(db.Model):
+    __tablename__ = 'push_subscriptions'
+    id = db.Column(db.Integer, primary_key=True)
+    endpoint = db.Column(db.String(2048), nullable=False, unique=True)
+    actor_tipo = db.Column(db.String(20), nullable=False)
+    actor_id = db.Column(db.Integer, nullable=False)
+    p256dh = db.Column(db.String(256), nullable=False)
+    auth = db.Column(db.String(128), nullable=False)
+
 # ─────────────────────────────────────────
 # FUNCIONES AUXILIARES
 # ─────────────────────────────────────────
@@ -542,6 +554,144 @@ def datos_actor():
     if session.get('trabajador_id') and not session.get('usuario_id'):
         return 'trabajador', session['trabajador_id']
     return None, None
+
+def web_push_configurado():
+    return bool(
+        current_app.config.get('VAPID_PUBLIC_KEY')
+        and current_app.config.get('VAPID_PRIVATE_KEY')
+        and current_app.config.get('VAPID_CLAIMS_EMAIL')
+    )
+
+def endpoint_push_permitido(endpoint):
+    try:
+        parsed = urllib.parse.urlsplit(endpoint)
+        hostname = (parsed.hostname or '').lower()
+        puerto_valido = parsed.port in (None, 443)
+    except ValueError:
+        return False
+
+    return bool(
+        parsed.scheme == 'https'
+        and parsed.username is None
+        and parsed.password is None
+        and puerto_valido
+        and parsed.path
+        and (
+            hostname == 'fcm.googleapis.com'
+            or hostname == 'web.push.apple.com'
+            or hostname.endswith('.push.apple.com')
+            or hostname == 'push.services.mozilla.com'
+            or hostname.endswith('.push.services.mozilla.com')
+        )
+    )
+
+def validar_clave_push(valor, longitud):
+    if not isinstance(valor, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', valor):
+        return False
+    try:
+        decodificada = base64.urlsafe_b64decode(
+            valor + '=' * (-len(valor) % 4)
+        )
+    except (ValueError, base64.binascii.Error):
+        return False
+    return len(decodificada) == longitud
+
+def enviar_push_suscripciones(suscripciones, payload, clave_privada, asunto):
+    with app.app_context():
+        for suscripcion in suscripciones:
+            try:
+                webpush(
+                    subscription_info=suscripcion,
+                    data=json.dumps(payload, ensure_ascii=False),
+                    vapid_private_key=clave_privada.replace('\\n', '\n'),
+                    vapid_claims={'sub': asunto},
+                    ttl=86400,
+                    timeout=5
+                )
+            except WebPushException as error:
+                if error.status_code in {404, 410}:
+                    caducada = PushSubscription.query.filter_by(
+                        endpoint=suscripcion['endpoint']
+                    ).first()
+                    if caducada:
+                        db.session.delete(caducada)
+                        db.session.commit()
+                else:
+                    app.logger.warning(
+                        'No se pudo enviar una notificación push (HTTP %s).',
+                        error.status_code
+                    )
+            except RequestException as error:
+                app.logger.error(
+                    'No se pudo conectar al servicio push (%s).',
+                    type(error).__name__
+                )
+
+def programar_push_mensaje(mensaje):
+    if not web_push_configurado():
+        return
+
+    suscripciones = PushSubscription.query.filter_by(
+        actor_tipo=mensaje.destinatario_tipo,
+        actor_id=mensaje.destinatario_id
+    ).all()
+    if not suscripciones:
+        return
+
+    if mensaje.remitente_tipo == 'trabajador':
+        remitente = db.session.get(Trabajador, mensaje.remitente_id)
+        nombre = (
+            f'{remitente.nombre} {remitente.apellido or ""}'.strip()
+            if remitente else 'Trabajador'
+        )
+        url_chat = url_for(
+            'chat_contratista',
+            trabajador_id=mensaje.remitente_id
+        )
+    else:
+        remitente = db.session.get(Usuario, mensaje.remitente_id)
+        nombre = remitente.usuario if remitente else 'Contratista'
+        url_chat = url_for(
+            'chat_trabajador',
+            usuario_id=mensaje.remitente_id
+        )
+
+    mensajes_pendientes = Mensaje.query.filter_by(
+        remitente_tipo=mensaje.remitente_tipo,
+        remitente_id=mensaje.remitente_id,
+        destinatario_tipo=mensaje.destinatario_tipo,
+        destinatario_id=mensaje.destinatario_id,
+        leido=False
+    ).count()
+    actor_tipo = mensaje.destinatario_tipo
+    actor_id = mensaje.destinatario_id
+    tag = (
+        f'miobra-chat-{actor_tipo}-{actor_id}-'
+        f'{mensaje.remitente_tipo}-{mensaje.remitente_id}'
+    )
+    payload = {
+        'title': f'Nuevo mensaje de {nombre}',
+        'body': mensaje.contenido[:160] + (
+            f' ({mensajes_pendientes} mensajes sin leer)'
+            if mensajes_pendientes > 1 else ''
+        ),
+        'url': url_chat,
+        'tag': tag
+    }
+    subscription_info = [{
+        'endpoint': suscripcion.endpoint,
+        'keys': {
+            'p256dh': suscripcion.p256dh,
+            'auth': suscripcion.auth
+        }
+    } for suscripcion in suscripciones]
+    socketio.start_background_task(
+        enviar_push_suscripciones,
+        subscription_info,
+        payload,
+        current_app.config['VAPID_PRIVATE_KEY'],
+        current_app.config['VAPID_CLAIMS_EMAIL']
+    )
 
 def trabajador_asignacion_actual():
     trabajador_id = session.get('trabajador_id')
@@ -1053,6 +1203,13 @@ def trabajador_logout():
 # ─────────────────────────────────────────
 # RUTAS PRINCIPALES
 # ─────────────────────────────────────────
+@app.route('/sw.js')
+def service_worker():
+    response = app.send_static_file('sw.js')
+    response.headers['Service-Worker-Allowed'] = '/'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
 @app.route('/')
 def index():
     if session.get('usuario_id'):
@@ -2846,6 +3003,7 @@ def on_mensaje(data):
     )
     db.session.add(msg)
     db.session.commit()
+    programar_push_mensaje(msg)
     emit('nuevo_mensaje', {
         'id': msg.id,
         'contenido': contenido,
@@ -2896,6 +3054,69 @@ def api_mensajes(rem_tipo, rem_id, dest_tipo, dest_id):
         'remitente_id': m.remitente_id,
         'fecha': m.fecha.strftime('%H:%M')
     } for m in msgs])
+
+@app.route('/api/push/config')
+def api_push_config():
+    actor_tipo, actor_id = datos_actor()
+    if actor_tipo is None:
+        return jsonify({'error': 'No autorizado'}), 401
+    disponible = web_push_configurado()
+    return jsonify({
+        'enabled': disponible,
+        'public_key': (
+            current_app.config['VAPID_PUBLIC_KEY']
+            if disponible else None
+        )
+    })
+
+@app.route('/api/push/suscripcion', methods=['POST', 'DELETE'])
+def api_push_suscripcion():
+    actor_tipo, actor_id = datos_actor()
+    if actor_tipo is None:
+        return jsonify({'error': 'No autorizado'}), 401
+    data = request.get_json()
+    if not isinstance(data, dict):
+        abort(400)
+    endpoint = data.get('endpoint')
+    if (
+        not isinstance(endpoint, str)
+        or len(endpoint) > 2048
+        or not endpoint_push_permitido(endpoint)
+    ):
+        return jsonify({'error': 'Endpoint push no válido.'}), 400
+
+    if request.method == 'DELETE':
+        suscripcion = PushSubscription.query.filter_by(
+            endpoint=endpoint,
+            actor_tipo=actor_tipo,
+            actor_id=actor_id
+        ).first()
+        if suscripcion:
+            db.session.delete(suscripcion)
+            db.session.commit()
+        return jsonify({'ok': True})
+
+    if not web_push_configurado():
+        return jsonify({'error': 'Web Push no está configurado.'}), 503
+
+    claves = data.get('keys')
+    if (
+        not isinstance(claves, dict)
+        or not validar_clave_push(claves.get('p256dh'), 65)
+        or not validar_clave_push(claves.get('auth'), 16)
+    ):
+        return jsonify({'error': 'Claves de suscripción no válidas.'}), 400
+
+    suscripcion = PushSubscription.query.filter_by(endpoint=endpoint).first()
+    if suscripcion is None:
+        suscripcion = PushSubscription(endpoint=endpoint)
+        db.session.add(suscripcion)
+    suscripcion.actor_tipo = actor_tipo
+    suscripcion.actor_id = actor_id
+    suscripcion.p256dh = claves['p256dh']
+    suscripcion.auth = claves['auth']
+    db.session.commit()
+    return jsonify({'ok': True})
 
 @app.route('/api/mensajes/no_leidos')
 def api_mensajes_no_leidos():
@@ -2979,6 +3200,7 @@ def api_enviar_mensaje():
     )
     db.session.add(msg)
     db.session.commit()
+    programar_push_mensaje(msg)
     return jsonify({
         'ok': True,
         'id': msg.id,

@@ -191,7 +191,7 @@
 
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/static/sw.js').catch(error => {
+            navigator.serviceWorker.register('/sw.js').catch(error => {
                 console.error('No se pudo registrar el service worker de MiObra.', error);
             });
         }

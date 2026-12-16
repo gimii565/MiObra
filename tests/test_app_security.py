@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -27,6 +28,9 @@ class ApplicationSecurityTests(unittest.TestCase):
             MAIL_PASSWORD=None,
             TURNSTILE_SITE_KEY=None,
             TURNSTILE_SECRET_KEY=None,
+            VAPID_PUBLIC_KEY=None,
+            VAPID_PRIVATE_KEY=None,
+            VAPID_CLAIMS_EMAIL=None,
             WTF_CSRF_ENABLED=False
         )
         with self.app.app_context():
@@ -168,7 +172,18 @@ class ApplicationSecurityTests(unittest.TestCase):
         self.assertEqual(worker_response.status_code, 200)
         worker_script = worker_response.get_data(as_text=True)
         worker_response.close()
-        self.assertIn("miobra-static-v4", worker_script)
+        self.assertIn("miobra-static-v5", worker_script)
+        root_worker = self.client.get("/sw.js")
+        self.assertEqual(root_worker.status_code, 200)
+        self.assertEqual(
+            root_worker.headers["Service-Worker-Allowed"],
+            "/"
+        )
+        self.assertIn(
+            "self.addEventListener('push'",
+            root_worker.get_data(as_text=True)
+        )
+        root_worker.close()
 
     def test_attendance_api_requires_login_and_project_ownership(self):
         day_index = min(date.today().weekday(), 5)
@@ -1191,8 +1206,95 @@ class ApplicationSecurityTests(unittest.TestCase):
             self.client.get("/api/mensajes/no_leidos").status_code,
             401
         )
+        self.assertEqual(self.client.get("/api/push/config").status_code, 401)
+        self.assertEqual(
+            self.client.post("/api/push/suscripcion", json={}).status_code,
+            401
+        )
         with self.app.app_context():
             self.assertEqual(application.Mensaje.query.count(), 0)
+
+    def test_push_subscription_is_validated_and_bound_to_logged_in_actor(self):
+        self.login_as_contractor(self.other_owner_id)
+        self.app.config.update(
+            VAPID_PUBLIC_KEY="public-key",
+            VAPID_PRIVATE_KEY="private-key",
+            VAPID_CLAIMS_EMAIL="mailto:admin@miobra.test"
+        )
+        payload = {
+            "endpoint": "https://fcm.googleapis.com/fcm/send/test-endpoint",
+            "keys": {
+                "p256dh": base64.urlsafe_b64encode(
+                    b"\x04" + b"x" * 64
+                ).decode().rstrip("="),
+                "auth": base64.urlsafe_b64encode(
+                    b"a" * 16
+                ).decode().rstrip("=")
+            }
+        }
+
+        response = self.client.post("/api/push/suscripcion", json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            saved = application.PushSubscription.query.one()
+            self.assertEqual(saved.actor_tipo, "contratista")
+            self.assertEqual(saved.actor_id, self.other_owner_id)
+        payload["endpoint"] = "https://127.0.0.1/private"
+        self.assertEqual(
+            self.client.post("/api/push/suscripcion", json=payload).status_code,
+            400
+        )
+        payload["endpoint"] = "https://fcm.googleapis.com/fcm/send/test-endpoint"
+        payload["keys"]["p256dh"] = "invalid"
+        self.assertEqual(
+            self.client.post("/api/push/suscripcion", json=payload).status_code,
+            400
+        )
+
+    def test_new_chat_message_queues_push_for_recipient_subscription(self):
+        self.login_as_contractor(self.other_owner_id)
+        self.app.config.update(
+            VAPID_PUBLIC_KEY="public-key",
+            VAPID_PRIVATE_KEY="private-key",
+            VAPID_CLAIMS_EMAIL="mailto:admin@miobra.test"
+        )
+        with self.app.app_context():
+            application.db.session.add(application.PushSubscription(
+                endpoint="https://fcm.googleapis.com/fcm/send/worker-device",
+                actor_tipo="trabajador",
+                actor_id=self.trabajador_id,
+                p256dh="p" * 87,
+                auth="a" * 22
+            ))
+            application.db.session.commit()
+
+        with patch.object(application.socketio, "start_background_task") as task:
+            response = self.client.post("/api/enviar_mensaje", json={
+                "contenido": "Llego mañana",
+                "destinatario_tipo": "trabajador",
+                "destinatario_id": self.trabajador_id
+            })
+
+        self.assertEqual(response.status_code, 200)
+        task.assert_called_once()
+        payload = task.call_args.args[2]
+        self.assertEqual(payload["title"], "Nuevo mensaje de other")
+        self.assertEqual(
+            payload["url"],
+            f"/chat/trabajador/{self.other_owner_id}"
+        )
+
+    def test_contractor_dashboard_displays_worker_reminder(self):
+        self.login_as_contractor(self.owner_id)
+
+        response = self.client.get("/contratista")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "no te olvides de tus trabajadores",
+            response.get_data(as_text=True)
+        )
 
     def test_unread_message_notifications_disappear_when_chat_is_read(self):
         self.login_as_contractor(self.other_owner_id)
